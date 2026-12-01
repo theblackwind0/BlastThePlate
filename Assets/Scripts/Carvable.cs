@@ -18,6 +18,12 @@ public class Carvable
     readonly float[] hp = new float[N * N];
     // 0 = fits, 1 = sticks out a little (tight fit, small penalty), 2 = sticks out too far
     readonly byte[] outside = new byte[N * N];
+    // Where each cell lies relative to the hole, computed once per piece (the piece always falls
+    // straight onto its hole, so this never changes while it falls): 0 = inside the target
+    // shape, 1 = inside the craft-protected band, 2 = inside the clean-fit band, 3 = inside the
+    // tolerance band, 4 = outside. Replaces thousands of polygon tests per frame.
+    readonly byte[] zone = new byte[N * N];
+    public bool ZonesReady { get; private set; }
     readonly Texture2D tex;
     readonly Color32[] px = new Color32[N * N];
     readonly Mesh front, walls;
@@ -60,19 +66,20 @@ public class Carvable
         half = halfExtent;
         fill = color;
         solid = 0;
+        // rasterise the material with scanlines (the zone array is reused as scratch space)
+        for (int i = 0; i < zone.Length; i++) zone[i] = 1;
+        foreach (var poly in polys) Stamp(poly, 0);
         for (int y = 0; y < N; y++)
         for (int x = 0; x < N; x++)
         {
-            Vector2 p = CellCenter(x, y);
-            bool on = false;
-            foreach (var poly in polys)
-                if (Geo.Inside(poly, p)) { on = true; break; }
             int i = y * N + x;
+            bool on = zone[i] == 0;
             cells[i] = on;
             hp[i] = hardness = 1f;
             outside[i] = 0;
             if (on) solid++;
         }
+        ZonesReady = false;
         front.Clear();
         front.vertices = new[]
         {
@@ -188,7 +195,155 @@ public class Carvable
             if (!cells[i]) continue;
             Vector2 c = CellCenter(x, y);
             float d = (c - local).magnitude;
-            if (d > r || Geo.Inside(protect, c)) continue;
+            if (d > r || (protect == null ? zone[i] <= 1 : Geo.Inside(protect, c))) continue;
+            hit = true;
+            hp[i] -= amount * (1f - 0.5f * d / r);
+            MarkDirty(x, y);
+            if (hp[i] <= 0f)
+            {
+                cells[i] = false;
+                solid--;
+                wallsDirty = true;
+                removed?.Add(c);
+            }
+        }
+        return hit;
+    }
+
+    /// <summary>Precomputes the zone of every cell (all polygons in piece-local space,
+    /// nested: hole ⊂ protect ⊂ strict ⊂ loose).</summary>
+    public void SetZones(List<Vector2> hole, List<Vector2> protect, List<Vector2> strict, List<Vector2> loose)
+    {
+        for (int i = 0; i < zone.Length; i++) zone[i] = 4;
+        // nested polygons: each one overwrites the band of the one around it
+        Stamp(loose, 3);
+        Stamp(strict, 2);
+        Stamp(protect, 1);
+        Stamp(hole, 0);
+        ZonesReady = true;
+    }
+
+    readonly List<float> xs = new List<float>();
+
+    /// <summary>Scanline fill: sets zone = value for every cell centre inside the polygon
+    /// (even-odd rule, same as Geo.Inside) — one pass over the edges per row.</summary>
+    void Stamp(List<Vector2> poly, byte value)
+    {
+        float cs = CellSize;
+        int n = poly.Count;
+        for (int y = 0; y < N; y++)
+        {
+            float py = -half + (y + 0.5f) * cs;
+            xs.Clear();
+            for (int i = 0, j = n - 1; i < n; j = i++)
+            {
+                Vector2 a = poly[i], b = poly[j];
+                if ((a.y > py) != (b.y > py)) xs.Add((b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x);
+            }
+            if (xs.Count < 2) continue;
+            xs.Sort();
+            for (int k = 0; k + 1 < xs.Count; k += 2)
+            {
+                int x0 = Mathf.Max(0, Mathf.CeilToInt((xs[k] + half) / cs - 0.5f));
+                int x1 = Mathf.Min(N - 1, Mathf.FloorToInt((xs[k + 1] + half) / cs - 0.5f));
+                for (int x = x0; x <= x1; x++) zone[y * N + x] = value;
+            }
+        }
+    }
+
+    /// <summary>Number of solid cells outside the polygon (fast scanline test).</summary>
+    public int CountOutside(List<Vector2> poly)
+    {
+        var keep = new byte[zone.Length];
+        System.Array.Copy(zone, keep, zone.Length);
+        for (int i = 0; i < zone.Length; i++) zone[i] = 1;
+        Stamp(poly, 0);
+        int c = 0;
+        for (int i = 0; i < cells.Length; i++) if (cells[i] && zone[i] == 1) c++;
+        System.Array.Copy(keep, zone, zone.Length);
+        return c;
+    }
+
+    public int ZoneAt(Vector2 local)
+    {
+        int x = Mathf.FloorToInt((local.x + half) / CellSize), y = Mathf.FloorToInt((local.y + half) / CellSize);
+        return x >= 0 && y >= 0 && x < N && y < N ? zone[y * N + x] : 4;
+    }
+
+    public byte ZoneOf(int x, int y) => zone[y * N + x];
+
+    /// <summary>Same result as Evaluate, from the precomputed zones.</summary>
+    public float EvaluateZones(float holeArea, bool mark, out int overStrict, out int overLoose)
+    {
+        int inter = 0;
+        overStrict = overLoose = 0;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            if (!cells[i]) continue;
+            byte z = zone[i];
+            byte o = z <= 2 ? (byte)0 : z == 3 ? (byte)1 : (byte)2;
+            if (z == 0) inter++;
+            if (o >= 1) overStrict++;
+            if (o == 2) overLoose++;
+            if (mark && outside[i] != o) { outside[i] = o; MarkDirty(i % N, i / N); }
+        }
+        return Mathf.Clamp01(inter * CellSize * CellSize / Mathf.Max(0.0001f, holeArea));
+    }
+
+    public int CountOutsideTarget()
+    {
+        int n = 0;
+        for (int i = 0; i < cells.Length; i++) if (cells[i] && zone[i] > 0) n++;
+        return n;
+    }
+
+    /// <summary>Removes every cell whose zone is above maxZone.</summary>
+    public void RemoveOutsideZone(int maxZone, List<Vector2> removed)
+    {
+        for (int i = 0; i < cells.Length; i++)
+        {
+            if (!cells[i] || zone[i] <= maxZone) continue;
+            cells[i] = false;
+            solid--;
+            removed?.Add(CellCenter(i % N, i / N));
+        }
+        MarkAllDirty();
+        wallsDirty = true;
+    }
+
+    /// <summary>Fills the piece with exactly the target shape (joker ability).</summary>
+    public void FillTarget()
+    {
+        solid = 0;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            cells[i] = zone[i] == 0;
+            hp[i] = hardness;
+            outside[i] = 0;
+            if (cells[i]) solid++;
+        }
+        MarkAllDirty();
+        wallsDirty = true;
+    }
+
+    /// <summary>Damages exposed cells around a point, but only cells whose zone is at least
+    /// minZone (the helper bot never touches the target shape or the clean band).</summary>
+    public bool DamageZone(Vector2 local, float r, float amount, List<Vector2> removed, int minZone)
+    {
+        float cs = CellSize;
+        int x0 = Mathf.Max(0, Mathf.FloorToInt((local.x - r + half) / cs));
+        int x1 = Mathf.Min(N - 1, Mathf.CeilToInt((local.x + r + half) / cs));
+        int y0 = Mathf.Max(0, Mathf.FloorToInt((local.y - r + half) / cs));
+        int y1 = Mathf.Min(N - 1, Mathf.CeilToInt((local.y + r + half) / cs));
+        bool hit = false;
+        for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++)
+        {
+            int i = y * N + x;
+            if (!cells[i] || zone[i] < minZone || !Exposed(x, y)) continue;
+            Vector2 c = CellCenter(x, y);
+            float d = (c - local).magnitude;
+            if (d > r) continue;
             hit = true;
             hp[i] -= amount * (1f - 0.5f * d / r);
             MarkDirty(x, y);
@@ -216,7 +371,7 @@ public class Carvable
         for (int x = 0; x < N; x++)
         {
             int i = y * N + x;
-            if (cells[i] && Geo.Inside(core, CellCenter(x, y))) { seen[i] = true; bfs.Enqueue(i); }
+            if (cells[i] && (core == null ? zone[i] <= 1 : Geo.Inside(core, CellCenter(x, y)))) { seen[i] = true; bfs.Enqueue(i); }
         }
         if (bfs.Count == 0) return 0;
         while (bfs.Count > 0)

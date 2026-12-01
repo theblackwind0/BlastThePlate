@@ -306,3 +306,36 @@ public class PointerDrag : MonoBehaviour, IPointerDownHandler, IDragHandler
     public void OnPointerDown(PointerEventData e) { onPointer?.Invoke(e.position); }
     public void OnDrag(PointerEventData e) { onPointer?.Invoke(e.position); }
 }
+/// <summary>Tap = onTap; holding for a moment shows a description (onHold true) and hides it
+/// on release without triggering.</summary>
+public class AbilityPress : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+{
+    public System.Action onTap;
+    public System.Action<bool> onHold;
+    float downAt = -1f;
+    bool holding;
+
+    public void OnPointerDown(PointerEventData e) { downAt = Time.unscaledTime; holding = false; transform.localScale = Vector3.one * 0.9f; }
+
+    public void OnPointerUp(PointerEventData e)
+    {
+        transform.localScale = Vector3.one;
+        if (downAt < 0f) return;
+        if (holding) onHold?.Invoke(false); else onTap?.Invoke();
+        downAt = -1f; holding = false;
+    }
+
+    public void OnPointerExit(PointerEventData e)
+    {
+        transform.localScale = Vector3.one;
+        if (holding) onHold?.Invoke(false);
+        downAt = -1f; holding = false;
+    }
+
+    void Update()
+    {
+        if (downAt >= 0f && !holding && Time.unscaledTime - downAt > 0.35f) { holding = true; onHold?.Invoke(true); }
+    }
+
+    void OnDisable() { if (holding) onHold?.Invoke(false); downAt = -1f; holding = false; }
+}

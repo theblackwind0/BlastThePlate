@@ -27,6 +27,27 @@ public static class GunArt
         }
     }
 
+    static Sprite burst;
+
+    /// <summary>Sunburst rays behind the logo.</summary>
+    public static Sprite Burst
+    {
+        get
+        {
+            if (burst == null)
+                burst = Paint(256, p =>
+                {
+                    float r = p.magnitude;
+                    if (r > 1f) return null;
+                    float a = Mathf.Atan2(p.y, p.x);
+                    bool ray = Mathf.Repeat(a / (Mathf.PI * 2f) * 16f, 1f) < 0.5f;
+                    if (!ray && r > 0.22f) return null;
+                    return new Color(1f, 1f, 1f, Mathf.Clamp01(1.15f - r));
+                });
+            return burst;
+        }
+    }
+
     public static Sprite Xp
     {
         get
@@ -43,6 +64,72 @@ public static class GunArt
             }
             return xpStar;
         }
+    }
+
+    static readonly Dictionary<int, Sprite> abilityIcons = new Dictionary<int, Sprite>();
+
+    /// <summary>Round icons for the abilities: lightning (2x fire), card (joker), clock (2x
+    /// time), little robot (helper bot).</summary>
+    public static Sprite Ability(int i)
+    {
+        if (abilityIcons.TryGetValue(i, out var s)) return s;
+        var a = Abilities.Get(i);
+        Color c = a.color, dark = Color.Lerp(a.color, Color.black, 0.55f), white = new Color(1f, 1f, 0.97f);
+        var bolt = new List<Vector2> { new Vector2(0.12f, 0.7f), new Vector2(-0.38f, -0.05f), new Vector2(-0.02f, -0.05f), new Vector2(-0.16f, -0.7f), new Vector2(0.38f, 0.08f), new Vector2(0.03f, 0.08f) };
+        s = Paint(128, p =>
+        {
+            float r = p.magnitude;
+            if (r > 0.97f) return null;
+            if (r > 0.86f) return dark;
+            switch (a.kind)
+            {
+                case AbilityKind.Rapid:
+                    if (Geo.Inside(bolt, p)) return white;
+                    break;
+                case AbilityKind.Joker:
+                {
+                    Vector2 q = new Vector2(p.x * 0.97f + p.y * 0.26f, -p.x * 0.26f + p.y * 0.97f); // tilted card
+                    if (Mathf.Abs(q.x) < 0.36f && Mathf.Abs(q.y) < 0.52f)
+                    {
+                        var star = new List<Vector2>();
+                        for (int k = 0; k < 10; k++)
+                        {
+                            float ang = Mathf.PI / 2 + Mathf.PI * k / 5;
+                            star.Add(new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * (k % 2 == 0 ? 0.26f : 0.11f));
+                        }
+                        return Geo.Inside(star, q) ? c : white;
+                    }
+                    break;
+                }
+                case AbilityKind.TimeWarp:
+                {
+                    if (r > 0.52f && r < 0.62f) return white;
+                    if (r < 0.52f)
+                    {
+                        // two hands
+                        if (Mathf.Abs(p.x) < 0.05f && p.y > -0.04f && p.y < 0.38f) return white;
+                        if (Mathf.Abs(p.y) < 0.05f && p.x > -0.04f && p.x < 0.28f) return white;
+                        return dark;
+                    }
+                    // arrow heads on the ring
+                    if (r < 0.78f && Mathf.Abs(Mathf.Atan2(p.y, p.x) - 0.7f) < 0.2f) return white;
+                    break;
+                }
+                default: // Bot
+                    if (Mathf.Abs(p.x) < 0.42f && p.y > -0.38f && p.y < 0.3f)
+                    {
+                        if ((new Vector2(Mathf.Abs(p.x) - 0.18f, p.y + 0.02f)).magnitude < 0.1f) return dark; // eyes
+                        if (Mathf.Abs(p.x) < 0.2f && p.y < -0.2f && p.y > -0.27f) return dark; // mouth
+                        return white;
+                    }
+                    if (Mathf.Abs(p.x) < 0.04f && p.y >= 0.3f && p.y < 0.52f) return white; // antenna
+                    if ((p - new Vector2(0, 0.58f)).magnitude < 0.08f) return white;
+                    break;
+            }
+            return c;
+        });
+        abilityIcons[i] = s;
+        return s;
     }
 
     static bool R(Vector2 q, float x0, float y0, float x1, float y1) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
@@ -151,17 +238,17 @@ public static class GunArt
         for (int y = 0; y < S; y++)
         for (int x = 0; x < S; x++)
         {
-            float r = 0, g = 0, b = 0, a = 0;
+            float r = 0, g = 0, b = 0, a = 0, al = 0;
             for (int sy = 0; sy < SS; sy++)
             for (int sx = 0; sx < SS; sx++)
             {
                 var p = new Vector2((x + (sx + 0.5f) / SS) / S * 2 - 1, (y + (sy + 0.5f) / SS) / S * 2 - 1);
                 var c = f(p);
                 if (!c.HasValue) continue;
-                r += c.Value.r; g += c.Value.g; b += c.Value.b; a += 1f;
+                r += c.Value.r; g += c.Value.g; b += c.Value.b; a += 1f; al += c.Value.a;
             }
             if (a > 0) { r /= a; g /= a; b /= a; }
-            px[y * S + x] = new Color(r, g, b, a / (SS * SS));
+            px[y * S + x] = new Color(r, g, b, al / (SS * SS));
         }
         tex.SetPixels32(px); tex.Apply();
         return Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100);

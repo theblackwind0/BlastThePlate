@@ -303,6 +303,68 @@ public static class Loc
             "price", "{0} ذهب", "locked_lv", "مقفل • المستوى {0}", "no_gold", "ذهب غير كاف ({0})", "buy", "شراء • {0}",
             "equip_blast", "جهز للتفجير", "equip_craft", "جهز للصياغة", "equipped_blast", "✓ تفجير", "equipped_craft", "✓ صياغة");
 
+        // ---- abilities ----
+        More("tr", "tab_guns", "SİLAHLAR", "tab_abilities", "YETENEKLER", "st_speed", "Hız", "ab_how", "NASIL KULLANILIR",
+            "ab_usage", "Envanterde silahına tak. Oyunda sağdaki\nikona dokun: kullan. Basılı tut: açıklama.",
+            "have", "SENDE: {0}", "buy_pack", "SATIN AL • {0} ADET • {1}", "pack_price", "{0} ADET • {1} ALTIN",
+            "ab_empty", "Henüz yeteneğin yok.\nMarketteki YETENEKLER sekmesinden alabilirsin.",
+            "admin_ab_tap", "ADMIN: Butona dokun, paket ücretsiz eklensin",
+            "rapid_on", "2x ATIŞ!", "warp_on", "2x ZAMAN!", "joker_fb", "JOKER!", "bot_on", "BOT DEVREDE!",
+            "ab_rapid_name", "2x Atış Hızı", "ab_rapid_desc", "5 saniye boyunca ışın 2 kat\nhızlı ve güçlü keser.",
+            "ab_joker_name", "Joker", "ab_joker_desc", "O anki şekil kusursuz kesilir ve\ndoğrudan deliğe düşer. 1 hak gider.",
+            "ab_timewarp_name", "2x Zaman", "ab_timewarp_desc", "8 saniye boyunca oyun 2 kat hızlı\nakar; yavaş düşüşleri hızlandırır.",
+            "ab_bot_name", "Yardımcı Bot", "ab_bot_desc", "Seviye boyunca bot silah taşan\nyerleri keser, senin kestiğin\nyerden uzak durur.");
+        More("en", "tab_guns", "GUNS", "tab_abilities", "ABILITIES", "st_speed", "Speed", "ab_how", "HOW TO USE",
+            "ab_usage", "Attach it to a gun in the inventory. In game,\ntap the icon on the right: use. Hold: info.",
+            "have", "YOU HAVE: {0}", "buy_pack", "BUY • {0} PCS • {1}", "pack_price", "{0} PCS • {1} GOLD",
+            "ab_empty", "No abilities yet.\nGet some in the ABILITIES tab of the market.",
+            "admin_ab_tap", "ADMIN: tap the button to add a free pack",
+            "rapid_on", "2x FIRE!", "warp_on", "2x TIME!", "joker_fb", "JOKER!", "bot_on", "BOT ON!",
+            "ab_rapid_name", "2x Fire Rate", "ab_rapid_desc", "For 5 seconds the beam cuts\ntwice as fast and strong.",
+            "ab_joker_name", "Joker", "ab_joker_desc", "The current shape is cut perfectly\nand drops straight in. Uses 1 charge.",
+            "ab_timewarp_name", "2x Time", "ab_timewarp_desc", "For 8 seconds the game runs\ntwice as fast; skips slow falls.",
+            "ab_bot_name", "Helper Bot", "ab_bot_desc", "For the whole level a bot gun trims\nthe overflow, staying away from\nwhere you are cutting.");
+        More("ru", "tab_guns", "ПУШКИ", "tab_abilities", "УМЕНИЯ", "st_speed", "Скорость", "ab_how", "КАК ИСПОЛЬЗОВАТЬ",
+            "ab_usage", "Прикрепи к пушке в инвентаре. В игре нажми\nзначок справа: применить. Удерживай: описание.",
+            "have", "ЕСТЬ: {0}", "buy_pack", "КУПИТЬ • {0} ШТ • {1}", "pack_price", "{0} ШТ • {1} ЗОЛОТА",
+            "ab_empty", "Пока нет умений.\nКупи их во вкладке УМЕНИЯ в магазине.",
+            "admin_ab_tap", "ADMIN: нажми кнопку, набор добавится бесплатно",
+            "rapid_on", "2x ОГОНЬ!", "warp_on", "2x ВРЕМЯ!", "joker_fb", "ДЖОКЕР!", "bot_on", "БОТ В ДЕЛЕ!",
+            "ab_rapid_name", "2x Скорострельность", "ab_rapid_desc", "5 секунд луч режет вдвое\nбыстрее и сильнее.",
+            "ab_joker_name", "Джокер", "ab_joker_desc", "Текущая фигура вырезается идеально\nи сразу падает в форму. −1 заряд.",
+            "ab_timewarp_name", "2x Время", "ab_timewarp_desc", "8 секунд игра идёт вдвое\nбыстрее; медленные падения быстрее.",
+            "ab_bot_name", "Бот-помощник", "ab_bot_desc", "Весь уровень бот срезает лишнее,\nдержась подальше от места,\nгде режешь ты.");
+        More("zh", "tab_guns", "武器", "tab_abilities", "技能", "st_speed", "速度", "ab_how", "使用方法",
+            "ab_usage", "在背包中装到武器上。游戏中点击右侧图标\n即可使用，长按查看说明。",
+            "have", "拥有：{0}", "buy_pack", "购买 • {0}个 • {1}", "pack_price", "{0}个 • {1} 金币",
+            "ab_empty", "还没有技能。\n去商店的技能页购买。",
+            "admin_ab_tap", "管理员：点击按钮免费添加一组",
+            "rapid_on", "2倍射速！", "warp_on", "2倍时间！", "joker_fb", "百搭！", "bot_on", "机器人启动！",
+            "ab_rapid_name", "2倍射速", "ab_rapid_desc", "5 秒内光束切割\n速度和力量翻倍。",
+            "ab_joker_name", "百搭牌", "ab_joker_desc", "当前图形被完美切好\n并直接落入孔中。消耗 1 次。",
+            "ab_timewarp_name", "2倍时间", "ab_timewarp_desc", "8 秒内游戏速度翻倍，\n跳过缓慢的下落。",
+            "ab_bot_name", "助手机器人", "ab_bot_desc", "整个关卡中机器人枪会切除\n溢出部分，并避开你正在\n切割的位置。");
+        More("hi", "tab_guns", "बंदूकें", "tab_abilities", "क्षमताएँ", "st_speed", "गति", "ab_how", "कैसे इस्तेमाल करें",
+            "ab_usage", "इन्वेंटरी में बंदूक पर लगाएँ। खेल में दाईं ओर\nआइकन छुएँ: इस्तेमाल। दबाए रखें: जानकारी।",
+            "have", "आपके पास: {0}", "buy_pack", "खरीदें • {0} • {1}", "pack_price", "{0} नग • {1} सोना",
+            "ab_empty", "अभी कोई क्षमता नहीं।\nबाज़ार के क्षमताएँ टैब से लें।",
+            "admin_ab_tap", "एडमिन: बटन छुएँ, पैक मुफ़्त मिलेगा",
+            "rapid_on", "2x फायर!", "warp_on", "2x समय!", "joker_fb", "जोकर!", "bot_on", "बॉट चालू!",
+            "ab_rapid_name", "2x फायर रेट", "ab_rapid_desc", "5 सेकंड तक किरण दोगुनी\nतेज़ और ताकतवर काटती है।",
+            "ab_joker_name", "जोकर", "ab_joker_desc", "मौजूदा आकृति बिल्कुल सही कटकर\nसीधे छेद में गिरती है। 1 बार घटता है।",
+            "ab_timewarp_name", "2x समय", "ab_timewarp_desc", "8 सेकंड तक खेल दोगुना\nतेज़ चलता है।",
+            "ab_bot_name", "सहायक बॉट", "ab_bot_desc", "पूरे स्तर में बॉट बंदूक बाहर निकला\nहिस्सा काटती है और आपके काटने\nकी जगह से दूर रहती है।");
+        More("ar", "tab_guns", "الأسلحة", "tab_abilities", "القدرات", "st_speed", "السرعة", "ab_how", "طريقة الاستخدام",
+            "ab_usage", "ركبها على سلاح في المخزون\nالمس الأيقونة يمينا للاستخدام واضغط مطولا للشرح",
+            "have", "لديك: {0}", "buy_pack", "شراء • {0} • {1}", "pack_price", "{0} قطع • {1} ذهب",
+            "ab_empty", "لا توجد قدرات بعد\nاشترها من تبويب القدرات في المتجر",
+            "admin_ab_tap", "المشرف: المس الزر لإضافة حزمة مجانا",
+            "rapid_on", "إطلاق 2x!", "warp_on", "وقت 2x!", "joker_fb", "جوكر!", "bot_on", "الروبوت يعمل!",
+            "ab_rapid_name", "سرعة إطلاق 2x", "ab_rapid_desc", "لمدة 5 ثوان يقص الشعاع\nبضعف السرعة والقوة",
+            "ab_joker_name", "الجوكر", "ab_joker_desc", "يقص الشكل الحالي بإتقان\nويسقط مباشرة في الفتحة",
+            "ab_timewarp_name", "وقت 2x", "ab_timewarp_desc", "لمدة 8 ثوان تجري اللعبة\nبضعف السرعة",
+            "ab_bot_name", "روبوت مساعد", "ab_bot_desc", "طوال المستوى يقص سلاح الروبوت\nالأجزاء الزائدة بعيدا عن\nمكان قصك");
+
         // ---- admin build only ----
         More("tr", "admin_level_tap", "ADMIN: Kilitli seviyeye dokun, açılsın", "admin_gun_tap", "ADMIN: Kilitli silah için butona dokun, ücretsiz açılsın");
         More("en", "admin_level_tap", "ADMIN: tap a locked level to unlock it", "admin_gun_tap", "ADMIN: tap the button to unlock this gun for free");

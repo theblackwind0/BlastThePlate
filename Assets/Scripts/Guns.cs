@@ -9,6 +9,8 @@ public class GunDef
     public GunFx fx;
     public Color color;
     public float width = 1f, damage = 1f, odSeconds = 3f, recharge = 5f, pMin = 0.5f, pMax = 2f;
+    /// <summary>Cutting speed: how fast the beam reaches, follows and (in Craft) travels.</summary>
+    public float speed = 1f;
     public int price, reqLevel;
     public bool HasOverdrive => fx != GunFx.Prism;
 }
@@ -34,6 +36,16 @@ public static class Guns
     };
 
     public static GunDef Get(int i) => All[Mathf.Clamp(i, 0, All.Length - 1)];
+
+    static Guns()
+    {
+        // the higher the level a gun unlocks at, the stronger and faster it is
+        for (int i = 1; i < All.Length; i++)
+        {
+            All[i].damage = Mathf.Round(All[i].damage * (1f + 0.045f * i) * 100f) / 100f;
+            All[i].speed = Mathf.Round((1f + 0.04f * i) * 100f) / 100f;
+        }
+    }
 }
 
 /// <summary>Player economy and profile: gold, XP, player level, owned and equipped guns.
@@ -115,5 +127,64 @@ public static class Progress
         float g = baseGold * (0.5f + 0.5f * Mathf.Clamp01(result)) + levelScore * 0.04f;
         if (!passed) g *= 0.35f;
         return Mathf.Max(passed ? 5 : 0, Mathf.RoundToInt(g));
+    }
+}
+
+public enum AbilityKind { Rapid, Joker, TimeWarp, Bot }
+
+/// <summary>A consumable ability bought in packs in the market and attached to guns in the
+/// inventory; during a level it appears as a small button on the right of the screen.</summary>
+public class AbilityDef
+{
+    public string key;
+    public AbilityKind kind;
+    public Color color;
+    public int pack, price, reqLevel;
+    public float duration;
+}
+
+public static class Abilities
+{
+    public static readonly AbilityDef[] All =
+    {
+        new AbilityDef { key = "rapid", kind = AbilityKind.Rapid, color = new Color(1f, 0.82f, 0.2f), pack = 3, price = 150, reqLevel = 1, duration = 5f },
+        new AbilityDef { key = "joker", kind = AbilityKind.Joker, color = new Color(1f, 0.4f, 0.62f), pack = 5, price = 450, reqLevel = 3 },
+        new AbilityDef { key = "timewarp", kind = AbilityKind.TimeWarp, color = new Color(0.4f, 0.72f, 1f), pack = 3, price = 200, reqLevel = 2, duration = 8f },
+        new AbilityDef { key = "bot", kind = AbilityKind.Bot, color = new Color(0.35f, 1f, 0.7f), pack = 1, price = 900, reqLevel = 5 },
+    };
+
+    public static AbilityDef Get(int i) => All[Mathf.Clamp(i, 0, All.Length - 1)];
+
+    public static int Count(int i) => PlayerPrefs.GetInt("ab_n_" + Get(i).key, 0);
+
+    static void SetCount(int i, int n) { PlayerPrefs.SetInt("ab_n_" + Get(i).key, Mathf.Max(0, n)); PlayerPrefs.Save(); }
+
+    public static bool CanBuy(int i) => Progress.Level >= Get(i).reqLevel && Progress.Gold >= Get(i).price;
+
+    public static bool Buy(int i)
+    {
+        if (!CanBuy(i)) return false;
+        Progress.Gold -= Get(i).price;
+        SetCount(i, Count(i) + Get(i).pack);
+        return true;
+    }
+
+    /// <summary>Admin build: a pack for free.</summary>
+    public static void Grant(int i) => SetCount(i, Count(i) + Get(i).pack);
+
+    public static bool Use(int i)
+    {
+        if (Count(i) <= 0) return false;
+        SetCount(i, Count(i) - 1);
+        return true;
+    }
+
+    /// <summary>Is the ability attached to this gun?</summary>
+    public static bool OnGun(int gun, int i) => PlayerPrefs.GetInt("ab_on_" + Guns.Get(gun).key + "_" + Get(i).key, 0) == 1;
+
+    public static void SetOnGun(int gun, int i, bool on)
+    {
+        PlayerPrefs.SetInt("ab_on_" + Guns.Get(gun).key + "_" + Get(i).key, on ? 1 : 0);
+        PlayerPrefs.Save();
     }
 }
