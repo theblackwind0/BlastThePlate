@@ -1,6 +1,7 @@
 using UnityEngine;
 
-public enum GunFx { None, Sniper, Plasma, Twin, Cryo, Pulsar, Tesla, Ember, Prism, BlackHole, Midas }
+public enum GunFx { None, Sniper, Plasma, Twin, Cryo, Pulsar, Tesla, Ember, Prism, BlackHole, Midas,
+    Vortex, Meteor, Scalpel, Sonic, Whip, Quasar, Toxic, Photon, Storm, Galaxy }
 
 /// <summary>One beam gun. Stats are multipliers on the standard gun; fx is its special trait.</summary>
 public class GunDef
@@ -24,15 +25,25 @@ public static class Guns
     {
         new GunDef { key = "standard", fx = GunFx.None, color = C(90, 240, 255), price = 0, reqLevel = 1 },
         new GunDef { key = "nisanci", fx = GunFx.Sniper, color = C(255, 60, 70), width = 0.6f, damage = 1.4f, odSeconds = 2.5f, recharge = 5f, price = 250, reqLevel = 2 },
-        new GunDef { key = "plazma", fx = GunFx.Plasma, color = C(255, 150, 40), width = 1.7f, damage = 0.75f, odSeconds = 3f, recharge = 6f, price = 300, reqLevel = 3 },
-        new GunDef { key = "ikiz", fx = GunFx.Twin, color = C(90, 255, 120), width = 1.3f, damage = 1.2f, odSeconds = 3f, recharge = 5f, price = 600, reqLevel = 5 },
-        new GunDef { key = "kriyo", fx = GunFx.Cryo, color = C(150, 235, 255), width = 1f, damage = 0.85f, odSeconds = 3f, recharge = 5f, pMax = 1.5f, price = 800, reqLevel = 6 },
-        new GunDef { key = "pulsar", fx = GunFx.Pulsar, color = C(80, 255, 220), width = 1.1f, damage = 1.1f, odSeconds = 3f, recharge = 4f, pMin = 1f, price = 1100, reqLevel = 8 },
-        new GunDef { key = "tesla", fx = GunFx.Tesla, color = C(190, 120, 255), width = 0.9f, damage = 1f, odSeconds = 3.5f, recharge = 5f, price = 1500, reqLevel = 10 },
-        new GunDef { key = "kor", fx = GunFx.Ember, color = C(255, 110, 30), width = 1.2f, damage = 1.3f, odSeconds = 4f, recharge = 6f, pMin = 1f, price = 2000, reqLevel = 12 },
-        new GunDef { key = "prizma", fx = GunFx.Prism, color = C(255, 255, 255), width = 1f, damage = 1.2f, odSeconds = 0f, recharge = 0f, price = 2600, reqLevel = 14 },
-        new GunDef { key = "karadelik", fx = GunFx.BlackHole, color = C(170, 70, 255), width = 1.1f, damage = 1.2f, odSeconds = 6f, recharge = 12f, pMax = 2.5f, price = 3300, reqLevel = 17 },
-        new GunDef { key = "midas", fx = GunFx.Midas, color = C(255, 205, 60), width = 1.1f, damage = 1.1f, odSeconds = 3.5f, recharge = 4.5f, price = 4500, reqLevel = 20 },
+        new GunDef { key = "plazma", fx = GunFx.Plasma, color = C(255, 150, 40), width = 1.7f, damage = 0.75f, odSeconds = 3f, recharge = 6f, price = 300, reqLevel = 2 },
+        new GunDef { key = "ikiz", fx = GunFx.Twin, color = C(90, 255, 120), width = 1.3f, damage = 1.2f, odSeconds = 3f, recharge = 5f, price = 600, reqLevel = 3 },
+        new GunDef { key = "kriyo", fx = GunFx.Cryo, color = C(150, 235, 255), width = 1f, damage = 0.85f, odSeconds = 3f, recharge = 5f, pMax = 1.5f, price = 800, reqLevel = 4 },
+        new GunDef { key = "pulsar", fx = GunFx.Pulsar, color = C(80, 255, 220), width = 1.1f, damage = 1.1f, odSeconds = 3f, recharge = 4f, pMin = 1f, price = 1100, reqLevel = 5 },
+        new GunDef { key = "tesla", fx = GunFx.Tesla, color = C(190, 120, 255), width = 0.9f, damage = 1f, odSeconds = 3.5f, recharge = 5f, price = 1500, reqLevel = 6 },
+        new GunDef { key = "kor", fx = GunFx.Ember, color = C(255, 110, 30), width = 1.2f, damage = 1.3f, odSeconds = 4f, recharge = 6f, pMin = 1f, price = 2000, reqLevel = 7 },
+        new GunDef { key = "prizma", fx = GunFx.Prism, color = C(255, 255, 255), width = 1f, damage = 1.2f, odSeconds = 0f, recharge = 0f, price = 2600, reqLevel = 8 },
+        new GunDef { key = "karadelik", fx = GunFx.BlackHole, color = C(170, 70, 255), width = 1.1f, damage = 1.2f, odSeconds = 6f, recharge = 12f, pMax = 2.5f, price = 3300, reqLevel = 9 },
+        new GunDef { key = "midas", fx = GunFx.Midas, color = C(255, 205, 60), width = 1.1f, damage = 1.1f, odSeconds = 3.5f, recharge = 4.5f, price = 4500, reqLevel = 10 },
+        new GunDef { key = "girdap", fx = GunFx.Vortex, color = C(120, 200, 255), width = 1.1f, damage = 1.0f, odSeconds = 3.5f, recharge = 5f, price = 5000, reqLevel = 11 },
+        new GunDef { key = "meteor", fx = GunFx.Meteor, color = C(255, 120, 60), width = 1.2f, damage = 0.8f, odSeconds = 3.5f, recharge = 5.5f, price = 5600, reqLevel = 12 },
+        new GunDef { key = "nester", fx = GunFx.Scalpel, color = C(225, 245, 255), width = 0.5f, damage = 1.2f, odSeconds = 2.5f, recharge = 4.5f, price = 6200, reqLevel = 13 },
+        new GunDef { key = "sonik", fx = GunFx.Sonic, color = C(120, 255, 240), width = 1.0f, damage = 0.95f, odSeconds = 3.5f, recharge = 5f, price = 6800, reqLevel = 14 },
+        new GunDef { key = "kamci", fx = GunFx.Whip, color = C(255, 80, 200), width = 1.0f, damage = 1.0f, odSeconds = 4f, recharge = 5f, price = 7500, reqLevel = 15 },
+        new GunDef { key = "kuasar", fx = GunFx.Quasar, color = C(255, 235, 140), width = 1.1f, damage = 1.0f, odSeconds = 8f, recharge = 9f, pMax = 2.5f, price = 8300, reqLevel = 16 },
+        new GunDef { key = "toksik", fx = GunFx.Toxic, color = C(140, 255, 60), width = 1.1f, damage = 0.9f, odSeconds = 4f, recharge = 5f, price = 9000, reqLevel = 17 },
+        new GunDef { key = "foton", fx = GunFx.Photon, color = C(150, 175, 255), width = 0.9f, damage = 1.1f, odSeconds = 3.5f, recharge = 4.5f, price = 9800, reqLevel = 18 },
+        new GunDef { key = "firtina", fx = GunFx.Storm, color = C(110, 145, 255), width = 0.9f, damage = 0.9f, odSeconds = 4f, recharge = 5f, price = 10800, reqLevel = 19 },
+        new GunDef { key = "galaksi", fx = GunFx.Galaxy, color = C(200, 110, 255), width = 1.2f, damage = 1.1f, odSeconds = 5f, recharge = 5f, pMax = 2.5f, price = 12500, reqLevel = 20 },
     };
 
     public static GunDef Get(int i) => All[Mathf.Clamp(i, 0, All.Length - 1)];
@@ -44,6 +55,7 @@ public static class Guns
         {
             All[i].damage = Mathf.Round(All[i].damage * (1f + 0.045f * i) * 100f) / 100f;
             All[i].speed = Mathf.Round((1f + 0.04f * i) * 100f) / 100f;
+            if (All[i].fx == GunFx.Photon) All[i].speed = Mathf.Round(All[i].speed * 1.25f * 100f) / 100f; // the fast one
         }
     }
 }
@@ -130,7 +142,7 @@ public static class Progress
     }
 }
 
-public enum AbilityKind { Rapid, Joker, TimeWarp, Bot }
+public enum AbilityKind { Rapid, Joker, TimeWarp, Bot, SlowTime }
 
 /// <summary>A consumable ability bought in packs in the market and attached to guns in the
 /// inventory; during a level it appears as a small button on the right of the screen.</summary>
@@ -151,6 +163,7 @@ public static class Abilities
         new AbilityDef { key = "joker", kind = AbilityKind.Joker, color = new Color(1f, 0.4f, 0.62f), pack = 5, price = 450, reqLevel = 3 },
         new AbilityDef { key = "timewarp", kind = AbilityKind.TimeWarp, color = new Color(0.4f, 0.72f, 1f), pack = 3, price = 200, reqLevel = 2, duration = 8f },
         new AbilityDef { key = "bot", kind = AbilityKind.Bot, color = new Color(0.35f, 1f, 0.7f), pack = 1, price = 900, reqLevel = 5 },
+        new AbilityDef { key = "slowtime", kind = AbilityKind.SlowTime, color = new Color(0.78f, 0.55f, 1f), pack = 3, price = 220, reqLevel = 2, duration = 8f },
     };
 
     public static AbilityDef Get(int i) => All[Mathf.Clamp(i, 0, All.Length - 1)];

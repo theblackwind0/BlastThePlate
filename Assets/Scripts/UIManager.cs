@@ -178,15 +178,24 @@ public class UIManager : MonoBehaviour
         Loc.Bind(UIKit.Label(sub, "", 46, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, FontStyle.Normal), "subtitle");
 
         // header: gold on the left, player level with its XP bar on the right
-        menuGold = GoldPill(m, new Vector2(0f, 1f), new Vector2(175, -75), new Vector2(300, 96), 50);
-        var lvRt = UIKit.Box(m, "PlayerLevel", new Vector2(1f, 1f), new Vector2(-215, -75), new Vector2(380, 96));
-        UIKit.Img(lvRt, UIKit.Rounded, new Color(0, 0, 0, 0.3f), true);
-        var lvIcon = UIKit.Box(lvRt, "Icon", new Vector2(0f, 0.5f), new Vector2(50, 0), new Vector2(70, 70));
+        menuGold = GoldPill(m, new Vector2(0f, 1f), new Vector2(175, -90), new Vector2(300, 96), 50);
+        // player level: a big star badge with the level number, a caption, a thick XP bar and
+        // the XP numbers under the bar (nothing is drawn on top of anything else)
+        var lvRt = UIKit.Box(m, "PlayerLevel", new Vector2(1f, 1f), new Vector2(-265, -90), new Vector2(500, 150));
+        UIKit.Img(lvRt, UIKit.Rounded, new Color(0, 0, 0, 0.32f), true);
+        var lvIcon = UIKit.Box(lvRt, "Badge", new Vector2(0f, 0.5f), new Vector2(72, 0), new Vector2(124, 124));
         UIKit.Img(lvIcon, GunArt.Xp, Color.white);
-        var lvTxt = UIKit.Rect(lvRt, "Lv", new Vector2(0, 0.42f), new Vector2(1, 1), new Vector2(95, 0), new Vector2(-14, -4));
-        menuPLevel = UIKit.Label(lvTxt, "", 36, Color.white, TextAnchor.MiddleLeft);
-        var bar = UIKit.Rect(lvRt, "XpBar", new Vector2(0, 0.18f), new Vector2(1, 0.38f), new Vector2(98, 0), new Vector2(-18, 0));
-        menuXpFill = XpBar(bar, out menuXpText);
+        var lvNum = UIKit.Rect(lvIcon, "Num", Vector2.zero, Vector2.one, new Vector2(0, -6), new Vector2(0, -6));
+        menuPLevel = UIKit.Label(lvNum, "1", 46, Color.white);
+        menuPLevel.GetComponent<Shadow>().effectDistance = new Vector2(0, -3);
+        menuPLevel.gameObject.AddComponent<Outline>().effectColor = new Color(0.1f, 0.25f, 0.5f, 0.9f);
+        var cap = UIKit.Rect(lvRt, "Caption", new Vector2(0, 0.66f), new Vector2(1, 0.96f), new Vector2(146, 0), new Vector2(-16, 0));
+        Loc.Bind(UIKit.Label(cap, "", 30, Color.white, TextAnchor.MiddleLeft), "player_level");
+        var bar = UIKit.Rect(lvRt, "XpBar", new Vector2(0, 0.36f), new Vector2(1, 0.62f), new Vector2(146, 0), new Vector2(-18, 0));
+        menuXpFill = XpBar(bar, out var inBar);
+        inBar.gameObject.SetActive(false);
+        var xpRt = UIKit.Rect(lvRt, "XpText", new Vector2(0, 0.04f), new Vector2(1, 0.34f), new Vector2(146, 0), new Vector2(-16, 0));
+        menuXpText = UIKit.Label(xpRt, "", 26, new Color(0.8f, 0.92f, 1f), TextAnchor.MiddleLeft, FontStyle.Bold);
 
         // two game modes side by side: Blast (free carving) and Craft (the beam traces the outline)
         blastCard = ModeCard(m, true, new Vector2(-255, 60), () => game.OnPlay(Game.PlayMode.Blast));
@@ -205,11 +214,11 @@ public class UIManager : MonoBehaviour
         Loc.Bind(UIKit.Label(help, "", 32, new Color(1, 1, 1, 0.8f), TextAnchor.MiddleCenter, FontStyle.Normal), "help");
         if (Game.AdminBuild)
         {
-            var adm = UIKit.Box(m, "Admin", new Vector2(0.5f, 1f), new Vector2(0, -75), new Vector2(220, 60));
-            UIKit.Label(adm, "ADMIN", 40, new Color(1f, 0.85f, 0.3f));
+            var adm = UIKit.Box(m, "Admin", new Vector2(0f, 1f), new Vector2(175, -165), new Vector2(220, 50));
+            UIKit.Label(adm, "ADMIN", 36, new Color(1f, 0.85f, 0.3f));
             // test helpers: free gold and player levels to try the market
-            UIKit.Button(m, "+5000", new Color(0.85f, 0.6f, 0.1f, 0.9f), new Vector2(0.5f, 1f), new Vector2(-110, -150), new Vector2(200, 70), () => game.OnAdminGold(), 34);
-            UIKit.Button(m, "+1 LV", new Color(0.3f, 0.55f, 0.95f, 0.9f), new Vector2(0.5f, 1f), new Vector2(110, -150), new Vector2(200, 70), () => game.OnAdminXp(), 34);
+            UIKit.Button(m, "+5000", new Color(0.85f, 0.6f, 0.1f, 0.9f), new Vector2(0f, 1f), new Vector2(110, -225), new Vector2(170, 62), () => game.OnAdminGold(), 30);
+            UIKit.Button(m, "+1 LV", new Color(0.3f, 0.55f, 0.95f, 0.9f), new Vector2(0f, 1f), new Vector2(290, -225), new Vector2(170, 62), () => game.OnAdminXp(), 30);
         }
     }
 
@@ -315,9 +324,9 @@ public class UIManager : MonoBehaviour
         menuBest.text = best > 0 ? Loc.T("best", best) : "";
         menuGold.text = Progress.Gold.ToString();
         int pl = Progress.Level;
-        menuPLevel.text = Loc.T("player_lv", pl);
+        menuPLevel.text = pl.ToString();
         SetBar(menuXpFill, (float)Progress.Xp / Progress.XpNeed(pl));
-        menuXpText.text = Progress.Xp + " / " + Progress.XpNeed(pl) + " XP";
+        menuXpText.text = Loc.T("xp_line", Progress.Xp, Progress.XpNeed(pl));
         StartCoroutine(UIKit.PopIn(title, 0.5f));
         StartCoroutine(UIKit.PopIn(blastCard.root, 0.4f, 0.1f));
         StartCoroutine(UIKit.PopIn(craftCard.root, 0.4f, 0.18f));
@@ -1129,7 +1138,7 @@ public class UIManager : MonoBehaviour
         cSpecialHead.color = col;
 
         float[] vals = { g.width, g.damage, g.speed, g.odSeconds, g.recharge };
-        float[] max = { 2f, 2f, 1.5f, 6f, 12f };
+        float[] max = { 2f, 2.5f, 2f, 8f, 12f };
         for (int i = 0; i < StatRows; i++)
         {
             cStatFill[i].anchorMax = new Vector2(Mathf.Clamp(vals[i] / max[i], 0.03f, 1f), 1f);

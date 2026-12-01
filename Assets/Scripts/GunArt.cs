@@ -115,6 +115,15 @@ public static class GunArt
                     if (r < 0.78f && Mathf.Abs(Mathf.Atan2(p.y, p.x) - 0.7f) < 0.2f) return white;
                     break;
                 }
+                case AbilityKind.SlowTime:
+                {
+                    // hourglass
+                    float ay = Mathf.Abs(p.y);
+                    if (ay > 0.5f && ay < 0.6f && Mathf.Abs(p.x) < 0.4f) return white;
+                    if (ay <= 0.5f && Mathf.Abs(p.x) < 0.06f + 0.6f * ay)
+                        return (p.y < -0.18f || (p.y > 0.05f && p.y < 0.25f && Mathf.Abs(p.x) < 0.35f * p.y)) ? new Color(1f, 0.9f, 0.6f) : white;
+                    break;
+                }
                 default: // Bot
                     if (Mathf.Abs(p.x) < 0.42f && p.y > -0.38f && p.y < 0.3f)
                     {
@@ -213,6 +222,54 @@ public static class GunArt
                     if (R(q, -0.12f, 0.1f, 0.12f, 0.75f)) return body;
                     break;
                 }
+                case GunFx.Vortex:
+                case GunFx.Photon:
+                case GunFx.Galaxy:
+                case GunFx.Quasar:
+                case GunFx.Meteor:
+                {
+                    Vector2 hq = q - new Vector2(0, 0.95f);
+                    float hr = hq.magnitude, ha = Mathf.Atan2(hq.y, hq.x);
+                    float lim = g.fx == GunFx.Quasar ? 0.13f + 0.19f * Mathf.Pow(Mathf.Abs(Mathf.Cos(ha * 2f)), 3f)
+                        : g.fx == GunFx.Galaxy ? 0.24f + 0.04f * Mathf.Sin(ha * 5f)
+                        : g.fx == GunFx.Meteor ? 0.27f + 0.04f * Mathf.Sin(ha * 7f + 1f) : 0.24f;
+                    if (hr < lim)
+                    {
+                        if (g.fx == GunFx.Vortex && hr < 0.13f) return dark;
+                        if ((g.fx == GunFx.Photon || g.fx == GunFx.Quasar) && hr < 0.09f) return Color.white;
+                        if (g.fx == GunFx.Galaxy && Mathf.Repeat(ha / (Mathf.PI * 2f) * 2f + hr * 6f, 1f) < 0.3f) return Color.Lerp(acc, Color.white, 0.6f);
+                        return hq.x < 0 ? acc : accDark;
+                    }
+                    if (R(q, -0.12f, 0.1f, 0.12f, 0.8f)) return body;
+                    break;
+                }
+                case GunFx.Scalpel:
+                    if (Tri(q, new Vector2(-0.07f, 1.35f), new Vector2(0.07f, 1.35f), new Vector2(0, 1.55f))) return acc;
+                    if (R(q, -0.15f, 0.3f, 0.15f, 0.42f)) return dark;
+                    if (R(q, -0.05f, 0.1f, 0.05f, 1.35f)) return Color.white;
+                    break;
+                case GunFx.Sonic:
+                    if (q.y > 0.7f && q.y < 1.0f && Mathf.Abs(q.x) < 0.12f + (q.y - 0.7f) * 1.0f) return q.x < 0 ? acc : accDark;
+                    if (R(q, -0.18f, 0.35f, 0.18f, 0.41f) || R(q, -0.18f, 0.5f, 0.18f, 0.56f)) return acc;
+                    if (R(q, -0.12f, 0.1f, 0.12f, 0.7f)) return body;
+                    break;
+                case GunFx.Whip:
+                    for (int i = 0; i < 4; i++) { float y = 0.62f + i * 0.13f, x = Mathf.Sin(i * 1.3f) * 0.06f; if (R(q, x - 0.09f, y, x + 0.09f, y + 0.1f)) return acc; }
+                    if (R(q, -0.13f, 0.1f, 0.13f, 0.6f)) return body;
+                    break;
+                case GunFx.Toxic:
+                    if (R(q, -0.2f, 0.3f, 0.2f, 0.36f)) return dark;
+                    if (R(q, -0.2f, 0.1f, 0.2f, 0.62f)) return q.x < 0 ? acc : accDark;
+                    if (R(q, -0.08f, 0.62f, 0.08f, 1.05f)) return body;
+                    break;
+                case GunFx.Storm:
+                    foreach (float x in new[] { -0.12f, 0.12f })
+                    {
+                        if ((q - new Vector2(x, 0.98f)).magnitude < 0.1f) return Color.Lerp(acc, Color.white, 0.4f);
+                        for (int i = 0; i < 4; i++) { float y = 0.3f + i * 0.13f; if (R(q, x - 0.1f, y, x + 0.1f, y + 0.05f)) return new Color(0.85f, 0.5f, 0.25f); }
+                        if (R(q, x - 0.06f, 0.1f, x + 0.06f, 0.9f)) return body;
+                    }
+                    break;
                 default:
                     if (R(q, -0.2f, 0.62f, 0.2f, 0.78f)) return g.fx == GunFx.Midas ? acc : dark;
                     if (R(q, -0.17f, 0.95f, 0.17f, 1.1f)) return mid;
