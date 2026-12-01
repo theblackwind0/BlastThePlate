@@ -1,0 +1,11 @@
+﻿Library/
+Temp/
+Obj/
+Logs/
+Builds/
+build/
+UserSettings/
+.utmp/
+Screenshots/
+*.csproj
+*.sln

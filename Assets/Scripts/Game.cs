@@ -1,0 +1,1748 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+public enum GameState { Menu, Playing, Paused, LevelComplete, GameOver }
+
+/// <summary>Core loop: a 3D procedural piece falls toward a plate with a hole (the mold).
+/// A ray gun floating in the middle of the screen turns toward the player's finger
+/// (one finger = precise beam, two fingers = overdrive) and carves the piece. Score depends
+/// on how well the carved piece matches the hole (intersection over union).</summary>
+public class Game : MonoBehaviour
+{
+    struct LevelCfg
+    {
+        public ShapeFamily[] fams;
+        public int count, minCorners, maxCorners, parts, target;
+        public bool timed;
+        public float timeLimit;
+        public bool sameAsMold;
+        public float speed, pass, mult, guideAlpha, margin, rotOffset, beamPower, beamRadius;
+        public float userMin, userMax; // range of the player's beam power for this level
+        public float overdriveSeconds;
+        public bool craft;
+        public int cornerSpread; // extra corner/teeth variety on late levels
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        if (FindAnyObjectByType<Game>() == null) new GameObject("Game").AddComponent<Game>();
+    }
+
+    const float PieceZ = -1.1f, GunZ = -2.0f, HoleDepth = 2.2f, PlateDepth = 3f;
+    const float Fov = 32f, Tilt = 21f;
+    const float BeamGrowSpeed = 28f;
+
+    Camera cam;
+    Vector3 camBase;
+    Material mat, litMat;
+    float halfW = 4.5f, screenBottomY, screenTopY;
+    GradientBackground bg;
+    UIManager ui;
+    Sfx sfx;
+    ParticleSystem debris;
+
+    // plate and mold
+    MeshObj plate, burst, guide;
+    float plateTop, plateBottom, moldY;
+    ShapeSpec moldSpec;
+    float moldX, moldRot, moldScale = 1f, moldAnim = 1f;
+    List<Vector2> moldLocal = new List<Vector2>();
+    float plateBounce;
+    Color holeEdge, holeCenter, rimColor, plateLow, plateHigh, plateTopCol;
+
+    // falling piece
+    Carvable piece;
+    Vector3 shapePos;
+    float shapeRot;
+    Color shapeColor;
+    bool shapeActive;
+
+    // ray gun
+    MeshObj gunBase, gunHead, beamGlow, beamCore, impact;
+    Vector2 gunPos;
+    Vector2 aim, lastAim;
+    float gunAngle = 90f, recoil;
+    // Gun handling: press on the gun and drag it; it stays exactly where you let go.
+    // Touching the piece fires at the touched point. When idle the barrel tracks the piece.
+    const float GunScale = 1.35f;
+    int gunFinger = -1;
+    Vector2 gunGrabOffset;
+    readonly HashSet<int> shapeTouches = new HashSet<int>();
+    bool gunGrabbed;
+    Vector2 gunMin, gunMax;
+    MeshObj gunRing;
+    float gunRingGlow, beamReach;
+
+    bool OnGun(Vector2 screen) => Vector2.Distance(ScreenToPlane(screen, GunZ), gunPos) < 0.95f * GunScale;
+
+    /// <summary>A touch counts as "on the piece" anywhere inside its footprint that is close
+    /// to material, including notches already carved into it.</summary>
+    bool OnPiece(Vector2 screen)
+    {
+        if (!shapeActive) return false;
+        Vector2 w = ScreenToPlane(screen, PieceZ);
+        Vector2 local = piece.tr.InverseTransformPoint(new Vector3(w.x, w.y, PieceZ));
+        if (Mathf.Abs(local.x) > piece.half + 0.3f || Mathf.Abs(local.y) > piece.half + 0.3f) return false;
+        return piece.NearSolid(local, 0.8f);
+    }
+
+    void DragGunTo(Vector2 screen)
+    {
+        Vector2 w = ScreenToPlane(screen, GunZ) + gunGrabOffset;
+        gunPos = new Vector2(Mathf.Clamp(w.x, gunMin.x, gunMax.x), Mathf.Clamp(w.y, gunMin.y, gunMax.y));
+    }
+    bool wasFiring;
+    float energy = 1f, hapticTimer;
+    const float OverdriveSeconds = 3f, OverdriveRecharge = 5f;
+    int power;
+    readonly List<Vector2> removedCells = new List<Vector2>();
+
+    GameState state = GameState.Menu;
+    int level = 1, score, levelStartScore, lives, shapesTotal, shapesDone, combo, best;
+    float sumIoU, fitTimer, liveFit;
+    FitState liveState;
+    // The hole is a little forgiving: up to StrictGrow outside its outline still counts as a
+    // clean fit; up to LooseGrow (a small sliver) still goes through but loses 20% of the points.
+    // The visible hole is drawn StrictGrow larger than the target shape, so a piece trimmed to
+    // the target always sits inside the hole's outline with a small visible margin.
+    const float StrictGrow = 0.12f, LooseGrow = 0.32f, TightPenalty = 0.8f;
+
+    List<Vector2> GrownMold(float grow) => ShapeGen.Inset(moldLocal, -grow / Mathf.Max(0.3f, moldScale));
+    enum FitState { Clean = 0, Tight = 1, Overflow = 2 }
+
+    FitState Classify(int overStrict, int overLoose)
+    {
+        if (overStrict <= MaxOverflowCells) return FitState.Clean;
+        float tightArea = overStrict * piece.CellSize * piece.CellSize;
+        if (overLoose <= MaxOverflowCells && tightArea <= MoldArea * 0.12f) return FitState.Tight;
+        return FitState.Overflow;
+    }
+
+    // Blast levels 31–50: the -20% tolerance band slowly gets narrower
+    float LooseGrowNow => !Craft && level > 30 ? Mathf.Lerp(LooseGrow, 0.22f, (level - 30) / 20f) : LooseGrow;
+
+    float EvaluateFit(bool mark, out FitState fs)
+    {
+        float f = piece.Evaluate(MoldInPieceSpace(moldY), MoldInPieceSpace(moldY, StrictGrow), MoldInPieceSpace(moldY, LooseGrowNow),
+            MoldArea, mark, out int os, out int ol);
+        fs = Classify(os, ol);
+        return f;
+    }
+    const int MaxOverflowCells = 2;
+    LevelCfg cfg;
+    float shake;
+    readonly HashSet<int> uiTouches = new HashSet<int>();
+
+    static readonly Color BeamBlue = new Color(0.35f, 0.95f, 1f);
+    static readonly Color BeamHot = new Color(1f, 0.35f, 0.75f);
+
+    void Awake()
+    {
+        Loc.Init();
+        AudioListener.volume = PlayerPrefs.GetInt("sound", 1) == 1 ? 1f : 0f;
+        Haptics.Enabled = PlayerPrefs.GetInt("vibration", 1) == 1;
+        Application.targetFrameRate = 60;
+        Screen.sleepTimeout = SleepTimeout.NeverSleep;
+        Input.multiTouchEnabled = true;
+
+        mat = new Material(Shader.Find("BlastThePlate/VertexColorUnlit"));
+        litMat = new Material(Shader.Find("BlastThePlate/Lit"));
+
+        SetupCamera();
+
+        sfx = gameObject.AddComponent<Sfx>();
+        ui = gameObject.AddComponent<UIManager>();
+        ui.Build(this);
+
+        BuildPlate();
+        BuildGun();
+        debris = CreateDebris();
+
+        level = Mathf.Max(1, PlayerPrefs.GetInt("level", 1));
+        best = PlayerPrefs.GetInt("best", 0);
+        cfg = MakeCfg(level, false);
+        bg.SetLevel(level, true);
+        ApplyPlateColors();
+        NewMold(true);
+        ShowMenu();
+
+        var args = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++)
+            if (args[i] == "-autoshot") ui.StartCoroutine(AutoShot(args[i + 1]));
+    }
+
+    void SetupCamera()
+    {
+        cam = Camera.main;
+        if (cam == null)
+        {
+            var cgo = new GameObject("Main Camera") { tag = "MainCamera" };
+            cam = cgo.AddComponent<Camera>();
+            cgo.AddComponent<AudioListener>();
+        }
+        float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+        float tanHalf = Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
+        float dist = Mathf.Max(4.6f / (tanHalf * aspect), 7.2f / tanHalf);
+        cam.orthographic = false;
+        cam.fieldOfView = Fov;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = Color.black;
+        cam.nearClipPlane = 1f;
+        cam.farClipPlane = dist + 80f;
+        var rot = Quaternion.Euler(Tilt, 0, 0);
+        camBase = Vector3.zero - rot * Vector3.forward * dist;
+        cam.transform.SetPositionAndRotation(camBase, rot);
+
+        screenBottomY = ScreenToPlane(new Vector2(Screen.width * 0.5f, 0), 0).y;
+        screenTopY = ScreenToPlane(new Vector2(Screen.width * 0.5f, Screen.height), PieceZ).y;
+        halfW = ScreenToPlane(new Vector2(Screen.width, Screen.height * 0.5f), 0).x;
+
+        float bgDist = dist + 40f;
+        float bgHalfH = bgDist * tanHalf + 2f;
+        bg = gameObject.AddComponent<GradientBackground>();
+        bg.Init(mat, bgHalfH * aspect + 2f, bgHalfH, cam.transform, bgDist);
+    }
+
+    Vector2 ScreenToPlane(Vector2 screen, float zPlane)
+    {
+        var ray = cam.ScreenPointToRay(new Vector3(screen.x, screen.y, 0));
+        float t = (zPlane - ray.origin.z) / ray.direction.z;
+        Vector3 p = ray.origin + ray.direction * t;
+        return new Vector2(p.x, p.y);
+    }
+
+    // ------------------------------------------------------------------ setup
+
+    void BuildPlate()
+    {
+        plateBottom = ScreenToPlane(new Vector2(Screen.width * 0.5f, Screen.height * ui.BottomBarFraction()), 0).y + 0.3f;
+        plateTop = plateBottom + 4.4f;
+        moldY = (plateTop + plateBottom) * 0.5f;
+        float hudY = ScreenToPlane(new Vector2(Screen.width * 0.5f, Screen.height * (1f - ui.TopBarFraction())), GunZ).y;
+        gunPos = new Vector2(0, Mathf.Lerp(plateTop, hudY, 0.45f));
+        float gunLeft = ScreenToPlane(new Vector2(0, Screen.height * 0.5f), GunZ).x;
+        float gunBottom = ScreenToPlane(new Vector2(Screen.width * 0.5f, Screen.height * ui.BottomBarFraction()), GunZ).y;
+        gunMin = new Vector2(gunLeft + 0.6f, gunBottom + 0.7f);
+        gunMax = new Vector2(-gunLeft - 0.6f, hudY - 0.4f);
+
+        plate = new MeshObj("Plate", litMat, 0);
+        burst = new MeshObj("Burst", mat, 3);
+        guide = new MeshObj("Guide", mat, 12);
+        burst.go.SetActive(false);
+        guide.go.SetActive(false);
+        piece = new Carvable(litMat, 10);
+        piece.SetVisible(false);
+    }
+
+    void BuildGun()
+    {
+        gunBase = new MeshObj("GunBase", litMat, 31);
+        gunHead = new MeshObj("GunHead", litMat, 30);
+        beamGlow = new MeshObj("BeamGlow", mat, 25);
+        beamCore = new MeshObj("BeamCore", mat, 26);
+        impact = new MeshObj("Impact", mat, 27);
+        gunRing = new MeshObj("GunRing", mat, 29);
+        var rb = new MeshBuilder();
+        rb.Ring(MeshBuilder.CirclePts(Vector2.zero, 0.72f, 40), MeshBuilder.CirclePts(Vector2.zero, 0.86f, 40),
+            Color.white, new Color(1, 1, 1, 0));
+        rb.Ring(MeshBuilder.CirclePts(Vector2.zero, 0.6f, 40), MeshBuilder.CirclePts(Vector2.zero, 0.72f, 40),
+            new Color(1, 1, 1, 0), Color.white);
+        rb.Apply(gunRing.mesh);
+
+        Color dark = new Color(0.2f, 0.22f, 0.32f), mid = new Color(0.42f, 0.45f, 0.62f), light = new Color(0.8f, 0.84f, 0.98f);
+
+        // hovering base: a short cylinder with a glowing core
+        var mb = new MeshBuilder();
+        mb.Extrude(MeshBuilder.CirclePts(Vector2.zero, 0.5f, 28), Vector2.zero, -0.15f, 0.25f, mid, dark);
+        mb.Extrude(MeshBuilder.CirclePts(Vector2.zero, 0.3f, 24), Vector2.zero, -0.22f, -0.15f, light, mid);
+        mb.Apply(gunBase.mesh);
+
+        // rotating head: barrel pointing along +Y, rotated around Z toward the target
+        mb = new MeshBuilder();
+        mb.Extrude(Rect(-0.13f, 0.1f, 0.13f, 0.95f), new Vector2(0, 0.5f), -0.42f, -0.18f, light, mid);
+        mb.Extrude(Rect(-0.2f, 0.62f, 0.2f, 0.78f), new Vector2(0, 0.7f), -0.46f, -0.16f, dark, dark);
+        mb.Extrude(Rect(-0.17f, 0.95f, 0.17f, 1.1f), new Vector2(0, 1.02f), -0.44f, -0.16f, mid, dark);
+        mb.z = -0.47f;
+        mb.Circle(new Vector2(0, 1.02f), 0.08f, 12, Color.white, BeamBlue);
+        mb.Apply(gunHead.mesh);
+
+        mb = new MeshBuilder();
+        mb.Quad(new Vector2(-0.5f, 0), new Vector2(0.5f, 1), Color.white, Color.white);
+        mb.Apply(beamCore.mesh);
+        mb = new MeshBuilder();
+        Color clear = new Color(1, 1, 1, 0);
+        mb.Quad3(new Vector3(-0.5f, 0), new Vector3(0, 0), new Vector3(0, 1), new Vector3(-0.5f, 1), Vector3.back, clear, Color.white, Color.white, clear);
+        mb.Quad3(new Vector3(0, 0), new Vector3(0.5f, 0), new Vector3(0.5f, 1), new Vector3(0, 1), Vector3.back, Color.white, clear, clear, Color.white);
+        mb.Apply(beamGlow.mesh);
+        mb = new MeshBuilder();
+        mb.Circle(Vector2.zero, 1f, 24, Color.white, new Color(1, 1, 1, 0));
+        mb.Apply(impact.mesh);
+        SetBeamVisible(false);
+        PlaceGun(0f);
+    }
+
+    static List<Vector2> Rect(float x0, float y0, float x1, float y1) =>
+        new List<Vector2> { new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(x1, y1), new Vector2(x0, y1) };
+
+    void PlaceGun(float dt)
+    {
+        float bob = Mathf.Sin(Time.time * 2.2f) * 0.08f;
+        Vector2 p = gunPos + new Vector2(0, bob);
+        gunBase.tr.position = new Vector3(p.x, p.y, GunZ);
+        gunBase.tr.localScale = Vector3.one * GunScale;
+        gunBase.tr.rotation = Quaternion.Euler(0, 0, Time.time * 40f);
+        Vector2 dir = new Vector2(Mathf.Cos(gunAngle * Mathf.Deg2Rad), Mathf.Sin(gunAngle * Mathf.Deg2Rad));
+        float jitter = recoil > 0 ? Random.Range(-1f, 1f) * recoil * 0.4f : 0f;
+        Vector2 hp = p - dir * (recoil + jitter);
+        gunHead.tr.position = new Vector3(hp.x, hp.y, GunZ);
+        gunHead.tr.localScale = Vector3.one * GunScale;
+        gunHead.tr.rotation = Quaternion.Euler(0, 0, gunAngle - 90f);
+
+        // ring: soft white when locked, pulsing gold while the gun is being carried
+        bool carrying = gunGrabbed;
+        gunRingGlow = Mathf.MoveTowards(gunRingGlow, carrying ? 1f : 0f, Mathf.Max(dt, 0.016f) * 6f);
+        bool playing = state == GameState.Playing;
+        gunRing.go.SetActive(playing);
+        if (playing)
+        {
+            float pulse = 0.28f + 0.12f * Mathf.Sin(Time.time * 4f);
+            float gold = 0.6f + 0.35f * Mathf.Sin(Time.time * 8f);
+            gunRing.tr.position = new Vector3(p.x, p.y, GunZ - 0.05f);
+            gunRing.tr.localScale = Vector3.one * GunScale * (1f + gunRingGlow * (0.12f + 0.06f * Mathf.Sin(Time.time * 8f)));
+            Color rc = Color.Lerp(new Color(1, 1, 1, pulse), new Color(1f, 0.85f, 0.3f, gold), gunRingGlow);
+            SetMeshTint(gunRing, rc);
+        }
+    }
+
+    Vector2 GunTip()
+    {
+        Vector2 dir = new Vector2(Mathf.Cos(gunAngle * Mathf.Deg2Rad), Mathf.Sin(gunAngle * Mathf.Deg2Rad));
+        return (Vector2)gunHead.tr.position + dir * 1.05f * GunScale;
+    }
+
+    void SetBeamVisible(bool on)
+    {
+        beamGlow.go.SetActive(on);
+        beamCore.go.SetActive(on);
+        impact.go.SetActive(on);
+    }
+
+    void ApplyPlateColors()
+    {
+        float h = GradientBackground.ForLevel(level).hue;
+        plateTopCol = Color.HSVToRGB(h, 0.08f, 1f);
+        plateHigh = Color.HSVToRGB(h, 0.12f, 1f);
+        plateLow = Color.HSVToRGB(h, 0.22f, 0.8f);
+        holeEdge = Color.HSVToRGB(h, 0.5f, 0.45f);
+        holeCenter = Color.HSVToRGB(h, 0.6f, 0.12f);
+        rimColor = Color.HSVToRGB(h, 0.2f, 0.75f);
+        RebuildPlate();
+    }
+
+    static Vector2 RayHit(Vector2 o, Vector2 d, IList<Vector2> poly)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i < poly.Count; i++)
+        {
+            Vector2 a = poly[i], e = poly[(i + 1) % poly.Count] - a;
+            float den = d.x * e.y - d.y * e.x;
+            if (Mathf.Abs(den) < 1e-7f) continue;
+            Vector2 ao = a - o;
+            float t = (ao.x * e.y - ao.y * e.x) / den;
+            float u = (ao.x * d.y - ao.y * d.x) / den;
+            if (t >= 0 && u >= -1e-4f && u <= 1.0001f && t < best) best = t;
+        }
+        return best == float.MaxValue ? o : o + d * best;
+    }
+
+    static Vector2 RayRect(Vector2 o, Vector2 d, Vector2 min, Vector2 max)
+    {
+        float t = float.MaxValue;
+        if (d.x > 1e-6f) t = Mathf.Min(t, (max.x - o.x) / d.x);
+        if (d.x < -1e-6f) t = Mathf.Min(t, (min.x - o.x) / d.x);
+        if (d.y > 1e-6f) t = Mathf.Min(t, (max.y - o.y) / d.y);
+        if (d.y < -1e-6f) t = Mathf.Min(t, (min.y - o.y) / d.y);
+        return o + d * t;
+    }
+
+    /// <summary>Plate = a thick slab whose front face has the mold cut into it, with a dark
+    /// cavity behind the hole.</summary>
+    void RebuildPlate()
+    {
+        float s = moldScale * (moldAnim < 1f ? Mathf.Max(0.001f, Ease.OutBack(moldAnim)) : 1f);
+        Vector2 C = new Vector2(moldX, moldY);
+        var holeW = Geo.Transform(GrownMold(StrictGrow), C, moldRot, s);
+        var rimW = Geo.Transform(GrownMold(StrictGrow + 0.09f), C, moldRot, s);
+        Vector2 min = new Vector2(-halfW - 1.5f, screenBottomY - 2f), max = new Vector2(halfW + 1.5f, plateTop);
+
+        var angles = new List<float>();
+        foreach (var p in holeW) angles.Add(Mathf.Atan2(p.y - C.y, p.x - C.x));
+        foreach (var p in rimW) angles.Add(Mathf.Atan2(p.y - C.y, p.x - C.x));
+        foreach (var p in new[] { min, new Vector2(max.x, min.y), max, new Vector2(min.x, max.y) })
+            angles.Add(Mathf.Atan2(p.y - C.y, p.x - C.x));
+        angles.Sort();
+
+        var mb = new MeshBuilder();
+        int cnt = angles.Count;
+        var H = new Vector2[cnt]; var R = new Vector2[cnt]; var E = new Vector2[cnt];
+        for (int i = 0; i < cnt; i++)
+        {
+            Vector2 d = new Vector2(Mathf.Cos(angles[i]), Mathf.Sin(angles[i]));
+            H[i] = RayHit(C, d, holeW);
+            R[i] = RayHit(C, d, rimW);
+            E[i] = RayRect(C, d, min, max);
+        }
+        float hgt = plateTop - plateBottom;
+        Color rimLine = new Color(0.98f, 0.98f, 1f);
+        System.Func<Vector2, Color> grad = p => Color.Lerp(plateLow, plateHigh, Mathf.Clamp01((p.y - plateBottom) / hgt));
+        for (int i = 0; i < cnt; i++)
+        {
+            int j = (i + 1) % cnt;
+            // bright rim line so the hole's outline is always clearly visible
+            mb.Quad3(H[i], H[j], R[j], R[i], Vector3.back, rimLine, rimLine, rimLine, rimLine);
+            mb.Quad3(R[i], R[j], E[j], E[i], Vector3.back, grad(R[i]), grad(R[j]), grad(E[j]), grad(E[i]));
+        }
+        // top face of the slab
+        mb.Quad3(new Vector3(min.x, plateTop, 0), new Vector3(max.x, plateTop, 0), new Vector3(max.x, plateTop, PlateDepth),
+            new Vector3(min.x, plateTop, PlateDepth), Vector3.up, plateTopCol, plateTopCol, plateHigh, plateHigh);
+        // cavity
+        mb.Walls(holeW, 0f, HoleDepth, holeEdge, holeCenter, true);
+        mb.z = HoleDepth;
+        mb.Fan(holeW, C, holeCenter * 0.6f, holeCenter);
+        // bolts
+        Color bolt = Color.Lerp(plateLow, Color.gray, 0.4f);
+        foreach (float bx in new[] { -halfW + 0.45f, halfW - 0.45f })
+        foreach (float by in new[] { plateBottom + 0.5f, plateTop - 0.5f })
+            mb.Extrude(MeshBuilder.CirclePts(new Vector2(bx, by), 0.16f, 14), new Vector2(bx, by), -0.1f, 0f, plateHigh, bolt);
+        mb.Apply(plate.mesh);
+    }
+
+    Color[] guideBase, guideCols;
+
+    void RebuildGuide()
+    {
+        // solid line = the hole's outline (clean fit inside it); faint orange line = how far a
+        // piece may stick out and still go through with the 20% penalty
+        var mb = new MeshBuilder();
+        float sc = Mathf.Max(0.3f, moldScale);
+        float w = 0.035f / sc;
+        mb.Ring(ShapeGen.Inset(moldLocal, -(StrictGrow / sc) + w), ShapeGen.Inset(moldLocal, -(StrictGrow / sc) - w), Color.white, Color.white);
+        float w2 = 0.018f / sc;
+        var orange = new Color(1f, 0.65f, 0.2f, 0.55f);
+        mb.Ring(ShapeGen.Inset(moldLocal, -(LooseGrowNow / sc) + w2), ShapeGen.Inset(moldLocal, -(LooseGrowNow / sc) - w2), orange, orange);
+        mb.Apply(guide.mesh);
+        guideBase = guide.mesh.colors;
+    }
+
+    ParticleSystem CreateDebris()
+    {
+        var go = new GameObject("Debris");
+        go.SetActive(false);
+        var ps = go.AddComponent<ParticleSystem>();
+        var main = ps.main;
+        main.loop = true;
+        main.playOnAwake = true;
+        main.duration = 5f;
+        main.startLifetime = 1f;
+        main.startSpeed = 0f;
+        main.startSize = 0.2f;
+        main.gravityModifier = 2.2f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 2500;
+        var em = ps.emission; em.enabled = false;
+        var sh = ps.shape; sh.enabled = false;
+        var col = ps.colorOverLifetime;
+        col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+            new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(1, 0.6f), new GradientAlphaKey(0, 1) });
+        col.color = new ParticleSystem.MinMaxGradient(g);
+        var sol = ps.sizeOverLifetime;
+        sol.enabled = true;
+        sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 1, 1, 0.25f));
+        var rol = ps.rotationOverLifetime;
+        rol.enabled = true;
+        rol.z = new ParticleSystem.MinMaxCurve(-8f, 8f);
+        var r = go.GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial = mat;
+        r.renderMode = ParticleSystemRenderMode.Billboard;
+        r.sortingOrder = 28;
+        go.SetActive(true);
+        ps.Play();
+        return ps;
+    }
+
+    void Emit(Vector2 pos, Vector2 vel, Color c, float size, float life = -1f)
+    {
+        var ep = new ParticleSystem.EmitParams
+        {
+            position = new Vector3(pos.x, pos.y, PieceZ - 0.15f),
+            velocity = new Vector3(vel.x, vel.y, Random.Range(-1.5f, 0.5f)),
+            startColor = c,
+            startSize = size,
+            startLifetime = life > 0 ? life : Random.Range(0.6f, 1.2f),
+            rotation = Random.Range(0f, 360f)
+        };
+        debris.Emit(ep, 1);
+    }
+
+    // ------------------------------------------------------------------ difficulty
+
+    static LevelCfg MakeCfg(int L, bool craft)
+    {
+        if (craft) return MakeCraftCfg(L);
+        var fams = new List<ShapeFamily> { ShapeFamily.Polygon };
+        if (L >= 5) fams.Add(ShapeFamily.Star);
+        if (L >= 7) fams.Add(ShapeFamily.Cross);
+        if (L >= 9) fams.Add(ShapeFamily.Gear);
+        if (L >= 11) fams.Add(ShapeFamily.Blob);
+        if (L >= 12)
+        {
+            // late levels: no more oversized pieces, instead compact shapes with busy edges
+            fams = new List<ShapeFamily> { ShapeFamily.Jagged, ShapeFamily.Gear, ShapeFamily.Star, ShapeFamily.Cross };
+        }
+        int target = 3 + L / 3;
+        return new LevelCfg
+        {
+            fams = fams.ToArray(),
+            count = L <= 30 ? Mathf.Min(2 + L, 12) : Mathf.Min(12 + (L - 30) / 5, 16),
+            // every third level (from 3) is a TIME ATTACK: pieces keep coming until time runs out
+            timed = L >= 3 && L % 3 == 0,
+            // pieces fall 1.5x slower than before, so the timer is 1.5x longer as well;
+            // levels 24, 27 and 30 are 15 s shorter on top of that
+            timeLimit = Mathf.Max(60f, target * 11f + 10f) * 1.875f - (L == 24 || L == 27 || L == 30 ? 15f : 0f),
+            target = target,
+            // friendly start: squares/pentagons first, sharp triangles only from level 3
+            minCorners = L <= 2 ? 4 : 3,
+            maxCorners = L <= 1 ? 5 : L <= 2 ? 6 : L <= 4 ? 6 : L <= 30 ? 8 : 8 + (L - 30) / 4,
+            cornerSpread = L > 30 ? (L - 30) / 5 : 0,
+            sameAsMold = L <= 2,
+            parts = L >= 12 ? 1 : L >= 10 ? 3 : L >= 6 ? 2 : 1,
+            margin = L >= 12 ? 1.08f : Mathf.Min(1.0f + 0.02f * (L - 1), 1.25f),
+            rotOffset = L <= 2 ? 25f : 180f,
+            speed = Mathf.Min(0.6f + 0.06f * (L - 1), 1.8f),
+            // Beam strength is tied to the level: it grows with the fall speed (less time to
+            // carve) and with the extra material to remove, so the job stays doable in time.
+            beamPower = Mathf.Min(1f + 0.08f * (L - 1), 2.5f),
+            beamRadius = Mathf.Min(1f + 0.03f * (L - 1), 1.5f),
+            userMin = 0.5f,
+            userMax = Mathf.Min(2f + 0.1f * (L - 1), 3f),
+            // the last five levels keep the 2x beam three times longer
+            overdriveSeconds = L >= UIManager.LevelCount - 4 ? 9f : 3f,
+            pass = Mathf.Min(0.5f + 0.02f * (L - 1), 0.75f),
+            mult = 1f + 0.1f * (L - 1),
+            guideAlpha = Mathf.Max(0.55f, 0.95f - 0.03f * (L - 1))
+        };
+    }
+
+    /// <summary>Craft mode levels: power is capped at 1x, pieces get SLOWER as levels go up
+    /// while their number grows, and shapes slowly become more detailed.</summary>
+    static LevelCfg MakeCraftCfg(int L)
+    {
+        var fams = new List<ShapeFamily> { ShapeFamily.Polygon };
+        if (L >= 4) fams.Add(ShapeFamily.Star);
+        if (L >= 8) fams.Add(ShapeFamily.Gear);
+        if (L >= 13) { fams.Add(ShapeFamily.Jagged); fams.Add(ShapeFamily.Cross); }
+        if (L > 30) fams = new List<ShapeFamily> { ShapeFamily.Jagged, ShapeFamily.Gear, ShapeFamily.Star, ShapeFamily.Cross };
+        return new LevelCfg
+        {
+            craft = true,
+            fams = fams.ToArray(),
+            count = L <= 30 ? Mathf.Min(3 + (L - 1) / 2, 15) : Mathf.Min(15 + (L - 30) / 4, 20),
+            timed = false,
+            target = 0,
+            minCorners = L <= 2 ? 4 : 3,
+            maxCorners = L <= 2 ? 5 : L <= 6 ? 6 : L <= 30 ? 8 : 8 + (L - 30) / 4,
+            cornerSpread = L > 30 ? (L - 30) / 5 : 0,
+            sameAsMold = L <= 3,
+            parts = 1,
+            margin = Mathf.Min(1.05f + 0.01f * (L - 1), 1.2f),
+            rotOffset = L <= 3 ? 20f : 180f,
+            beamPower = 1f,
+            beamRadius = 1f,
+            userMin = 0.5f,
+            // craft power is capped at 1x; only the last five levels allow 1.5x
+            userMax = L >= UIManager.LevelCount - 4 ? 1.5f : 1f,
+            overdriveSeconds = 3f,
+            mult = 1f + 0.05f * (L - 1),
+            guideAlpha = 0.95f
+        };
+    }
+
+    ShapeSpec RandomSpec()
+    {
+        var fam = cfg.fams[Random.Range(0, cfg.fams.Length)];
+        int lo = Mathf.Max(ShapeGen.MinCorners(fam), cfg.minCorners);
+        int hi = Mathf.Clamp(cfg.maxCorners, lo, ShapeGen.MaxCorners(fam));
+        if (fam != ShapeFamily.Polygon) hi = Mathf.Min(hi, lo + 2 + cfg.cornerSpread);
+        return new ShapeSpec(fam, Random.Range(lo, hi + 1), Random.Range(0, 100000));
+    }
+
+    // ------------------------------------------------------------------ flow
+
+    void ShowMenu()
+    {
+        state = GameState.Menu;
+        Time.timeScale = 1f;
+        piece.SetVisible(false);
+        guide.go.SetActive(false);
+        StopBeam();
+        ShowMenuUi();
+    }
+
+    string ProgressKey => Craft ? "craft_level" : "level";
+    string StarsKey(int n) => (Craft ? "craft_stars_" : "stars_") + n;
+    int MaxUnlocked => UnlockedFor(mode);
+    static int UnlockedFor(PlayMode m) =>
+        Mathf.Clamp(PlayerPrefs.GetInt(m == PlayMode.Craft ? "craft_level" : "level", 1), 1, UIManager.LevelCount);
+
+    // Admin build (ADMIN_BUILD define): every level is open in the level select screen.
+#if ADMIN_BUILD
+    public const bool AdminBuild = true;
+#else
+    public const bool AdminBuild = false;
+#endif
+    int LevelsOpen => AdminBuild ? UIManager.LevelCount : MaxUnlocked;
+
+    void ShowMenuUi() => ui.ShowMenu(UnlockedFor(PlayMode.Blast), UnlockedFor(PlayMode.Craft), best);
+
+    public void OnPlay(PlayMode m)
+    {
+        sfx.Play(sfx.click);
+        mode = m;
+        score = 0;
+        level = MaxUnlocked;
+        StartLevel();
+    }
+
+    public void OnSettings()
+    {
+        sfx.Play(sfx.click);
+        ui.ShowSettings(AudioListener.volume > 0f, Haptics.Enabled);
+    }
+
+    public void OnSetLanguage(string code)
+    {
+        sfx.Play(sfx.click);
+        Loc.Set(code);
+        ShowMenuUi();
+        ui.ShowSettings(AudioListener.volume > 0f, Haptics.Enabled);
+    }
+
+    public void OnToggleSound()
+    {
+        bool on = AudioListener.volume <= 0f;
+        AudioListener.volume = on ? 1f : 0f;
+        PlayerPrefs.SetInt("sound", on ? 1 : 0);
+        sfx.Play(sfx.click);
+        ui.ShowSettings(on, Haptics.Enabled);
+    }
+
+    public void OnToggleVibration()
+    {
+        Haptics.Enabled = !Haptics.Enabled;
+        PlayerPrefs.SetInt("vibration", Haptics.Enabled ? 1 : 0);
+        Haptics.Pulse(40);
+        sfx.Play(sfx.click);
+        ui.ShowSettings(AudioListener.volume > 0f, Haptics.Enabled);
+    }
+
+    public void OnLevels(PlayMode m)
+    {
+        mode = m;
+        sfx.Play(sfx.click);
+        ui.ShowLevels(mode, LevelsOpen, n => PlayerPrefs.GetInt(StarsKey(n), 0));
+    }
+
+    public void OnSelectLevel(int n)
+    {
+        sfx.Play(sfx.click);
+        score = 0;
+        level = Mathf.Clamp(n, 1, UIManager.LevelCount);
+        StartLevel();
+    }
+
+    public void OnNext()
+    {
+        sfx.Play(sfx.click);
+        level = Mathf.Min(level + 1, UIManager.LevelCount);
+        StartLevel();
+    }
+
+    public void OnRetry()
+    {
+        sfx.Play(sfx.click);
+        score = levelStartScore;
+        StartLevel();
+    }
+
+    public void OnMenu()
+    {
+        sfx.Play(sfx.click);
+        StopAllCoroutines();
+        shapeActive = false;
+        ShowMenu();
+    }
+
+    public void OnPause()
+    {
+        if (state != GameState.Playing) return;
+        sfx.Play(sfx.click);
+        state = GameState.Paused;
+        Time.timeScale = 0f;
+        StopBeam();
+        ui.ShowPause(true);
+    }
+
+    public void OnResume()
+    {
+        sfx.Play(sfx.click);
+        state = GameState.Playing;
+        Time.timeScale = 1f;
+        ui.ShowPause(false);
+    }
+
+    void OnApplicationPause(bool paused)
+    {
+        if (paused) OnPause();
+    }
+
+    void StartLevel()
+    {
+        StopAllCoroutines();
+        Time.timeScale = 1f;
+        cfg = MakeCfg(level, Craft);
+        lives = 3;
+        craftSum = 0f;
+        shapesDone = 0;
+        shapesTotal = cfg.timed ? 0 : cfg.count;
+        timeLeft = cfg.timeLimit;
+        timeUp = false;
+        fitsCount = 0;
+        combo = 0;
+        sumIoU = 0;
+        levelStartScore = score;
+        shapeActive = false;
+        piece.SetVisible(false);
+        guide.go.SetActive(false);
+        bg.SetLevel(level);
+        ApplyPlateColors();
+        state = GameState.Playing;
+        ui.ShowHud();
+        ui.SetupDots(shapesTotal);
+        ui.SetTimer(cfg.timed ? Loc.T("timer", FormatTime(timeLeft), 0, cfg.target) : "");
+        ui.SetInfo("");
+        userPower = Mathf.Clamp(PlayerPrefs.GetFloat("beam_power", 1f), cfg.userMin, cfg.userMax);
+        RefreshPowerLabel();
+        gunFinger = -1;
+        energy = 1f;
+        tracing = false;
+        tutorialOn = !Craft && level == 1 && PlayerPrefs.GetInt("tutorial_done", 0) == 0;
+        tutT = 0f;
+        shapeTouches.Clear();
+        uiTouches.Clear();
+        ui.UpdateHud(level, score, lives, combo);
+        ui.SetFit(false, 0, 0, 0);
+        if (Craft)
+            ui.Banner(Loc.T("craft_banner", level) + "\n<size=50>" + Loc.T("craft_sub", cfg.count, Mathf.RoundToInt(100f / cfg.count)) + "</size>");
+        else if (cfg.timed)
+            ui.Banner(Loc.T("time_attack") + "\n<size=50>" + Loc.T("time_sub", Mathf.RoundToInt(cfg.timeLimit), cfg.target) + "</size>");
+        else
+            ui.Banner(Loc.T("level_banner", level));
+        StartCoroutine(BeginLevel());
+    }
+
+    IEnumerator BeginLevel()
+    {
+        yield return new WaitForSeconds(0.9f);
+        NextShape();
+    }
+
+    void NewMold(bool instant)
+    {
+        moldSpec = RandomSpec();
+        moldLocal = ShapeGen.Outline(moldSpec);
+        // pieces start small and grow level by level (the piece is built around the hole)
+        float lo = Mathf.Min(0.68f + 0.03f * (level - 1), 0.95f);
+        float hi = Mathf.Min(lo + 0.08f + 0.02f * (level - 1), 1.25f);
+        if (Craft) { lo = 0.8f; hi = 1.0f; }
+        else if (level >= 12) { lo = 0.82f; hi = 1.0f; }
+        moldScale = Random.Range(lo, hi);
+        moldRot = Random.Range(0f, 360f);
+        moldX = Random.Range(-1f, 1f) * Mathf.Max(0f, halfW - 2.1f);
+        moldAnim = instant ? 1f : 0f;
+        BuildTracePath();
+        RebuildPlate();
+        RebuildGuide();
+    }
+
+    /// <summary>Builds a piece big enough to cover the mold. Early levels use a slightly
+    /// enlarged copy of the hole (little to carve); later levels use different shapes and
+    /// multiple parts, so more precise carving is needed.</summary>
+    List<List<Vector2>> MakePiecePolys(out float half, float extra = 1f)
+    {
+        var outlines = new List<List<Vector2>>();
+        var offs = new List<Vector2>();
+        var rots = new List<float>();
+        var scales = new List<float>();
+        if (cfg.sameAsMold)
+        {
+            outlines.Add(ShapeGen.Outline(moldSpec));
+            rots.Add(moldRot + Random.Range(-cfg.rotOffset, cfg.rotOffset));
+        }
+        else
+        {
+            outlines.Add(ShapeGen.Outline(RandomSpec()));
+            rots.Add(Random.Range(0f, 360f));
+        }
+        offs.Add(Vector2.zero);
+        scales.Add(1f);
+        for (int i = 1; i < cfg.parts; i++)
+        {
+            outlines.Add(ShapeGen.Outline(RandomSpec()));
+            float a = Random.Range(0f, Mathf.PI * 2f);
+            offs.Add(new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * Random.Range(0.55f, 0.85f));
+            rots.Add(Random.Range(0f, 360f));
+            scales.Add(Random.Range(0.45f, 0.65f));
+        }
+
+        var moldRel = Geo.Transform(moldLocal, Vector2.zero, moldRot, moldScale);
+        var probes = new List<Vector2>(moldRel);
+        for (int i = 0; i < moldRel.Count; i++)
+            probes.Add((moldRel[i] + moldRel[(i + 1) % moldRel.Count]) * 0.5f);
+
+        float k = moldScale;
+        List<List<Vector2>> polys = null;
+        for (int iter = 0; iter < 20; iter++)
+        {
+            polys = BuildPolys(outlines, offs, rots, scales, k);
+            bool covered = true;
+            foreach (var p in probes)
+            {
+                bool inAny = false;
+                foreach (var poly in polys) if (Geo.Inside(poly, p)) { inAny = true; break; }
+                if (!inAny) { covered = false; break; }
+            }
+            if (covered) break;
+            k *= 1.06f;
+        }
+        k *= cfg.margin * extra;
+        polys = BuildPolys(outlines, offs, rots, scales, k);
+        half = 0.2f;
+        foreach (var poly in polys)
+        foreach (var p in poly)
+            half = Mathf.Max(half, Mathf.Abs(p.x) + 0.15f, Mathf.Abs(p.y) + 0.15f);
+        return polys;
+    }
+
+    static List<List<Vector2>> BuildPolys(List<List<Vector2>> outlines, List<Vector2> offs, List<float> rots,
+        List<float> scales, float k)
+    {
+        var r = new List<List<Vector2>>();
+        for (int i = 0; i < outlines.Count; i++)
+            r.Add(Geo.Transform(outlines[i], offs[i] * k, rots[i], scales[i] * k));
+        return r;
+    }
+
+    void NextShape()
+    {
+        NewMold(false);
+        sfx.Play(sfx.click, 0.6f);
+
+        float pal = GradientBackground.ForLevel(level).hue;
+        shapeColor = Color.HSVToRGB(Mathf.Repeat(pal + 0.5f + Random.Range(-0.08f, 0.08f), 1f), 0.65f, 1f);
+        // time attack: now and then a golden piece worth double points
+        golden = cfg.timed && Random.value < 0.18f;
+        if (golden) shapeColor = new Color(1f, 0.8f, 0.18f);
+        // Every piece must stick out of the hole somewhere, so there is always something to
+        // trim: if the excess is too small, rebuild it a bit larger.
+        var moldAligned = Geo.Transform(moldLocal, Vector2.zero, moldRot, moldScale);
+        float minExcess = MoldArea * (Craft ? 0.12f : level >= 12 ? 0.22f : Mathf.Min(0.1f + 0.012f * (level - 1), 0.35f));
+        float extra = 1f;
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            var polys = MakePiecePolys(out float h, extra);
+            piece.Build(polys, h, shapeColor);
+            piece.Evaluate(moldAligned, moldAligned, moldAligned, MoldArea, false, out int over, out _);
+            if (over * piece.CellSize * piece.CellSize >= minExcess) break;
+            extra *= 1.12f;
+        }
+        float half = piece.half;
+
+        shapeRot = 0f;
+        // keep pieces away from the screen edges so the gun can get beside them
+        float maxX = Mathf.Max(0f, Mathf.Min(halfW - half - 0.4f, halfW - 1.8f));
+        // the piece always falls straight above its hole, so the guide lines drawn on it are
+        // exactly the hole's outline; shift the hole if the piece would leave the screen
+        if (Mathf.Abs(moldX) > maxX) { moldX = Mathf.Clamp(moldX, -maxX, maxX); RebuildPlate(); }
+        float spawnX = moldX;
+        shapePos = new Vector3(spawnX, screenTopY + half, PieceZ);
+        curSpeed = FallSpeedFor(shapePos.y - moldY);
+        shapeActive = true;
+        piece.SetVisible(true);
+        guide.go.SetActive(true);
+        piece.tr.localScale = Vector3.one;
+        ApplyShapeTransform();
+    }
+
+    float curSpeed = 1f, curFallTime = 10f;
+    bool golden;
+
+    float curHardness = 1f, curCarveTime;
+
+    /// <summary>
+    /// Balances fall time, beam strength and material hardness for the current piece:
+    /// 1. The level sets the fall time (shorter as levels go up).
+    /// 2. From the single-finger beam's strength (damage/s and radius) we compute how long it
+    ///    needs to remove this piece's excess material at hardness 1.
+    /// 3. Hardness is then chosen so that this carve time, times a safety margin that shrinks
+    ///    with level, fits in the fall time minus a reaction allowance.
+    /// Result: a long fall means tougher material, a short fall means softer material, and the
+    /// job always stays doable while getting tighter level by level.
+    /// </summary>
+    // ------------------------------------------------------------------ craft mode
+
+    public enum PlayMode { Blast, Craft }
+    PlayMode mode = PlayMode.Blast;
+    bool Craft => mode == PlayMode.Craft;
+    float craftSum;               // sum of each piece's result (0..1); level result = sum / count
+    bool tracing;
+    int traceSeg;
+    float traceT, detachTimer;
+    List<Vector2> tracePath = new List<Vector2>();   // in mold-local units
+    const float CraftTraceSpeed = 1.15f, CraftRadius = 0.16f, CraftDps = 14f;
+
+    /// <summary>The path the craft beam follows: just outside the clean shape's outline.</summary>
+    void BuildTracePath()
+    {
+        tracePath = GrownMold(StrictGrow * 0.5f + CraftRadius * 0.7f);
+    }
+
+    Vector2 TraceToWorld(Vector2 p)
+    {
+        float r = moldRot * Mathf.Deg2Rad, cs = Mathf.Cos(r), sn = Mathf.Sin(r);
+        p *= moldScale;
+        return new Vector2(moldX + p.x * cs - p.y * sn, shapePos.y + p.x * sn + p.y * cs);
+    }
+
+    static float PathLength(List<Vector2> pts, float scale)
+    {
+        float len = 0f;
+        for (int i = 0; i < pts.Count; i++) len += Vector2.Distance(pts[i], pts[(i + 1) % pts.Count]) * scale;
+        return len;
+    }
+
+    /// <summary>Craft pieces fall slower on later levels (more of them, though); the fall always
+    /// leaves time for the beam to go round the outline about one and a half times.</summary>
+    float CraftFallSpeed(float distance, float sizeFactor)
+    {
+        piece.SetHardness(1f);
+        // craft falls take one third of the original time; the beam speed is unchanged, so a
+        // fall never gets shorter than one full trip of the beam around the outline
+        float loop = PathLength(tracePath, moldScale) / CraftTraceSpeed;
+        curFallTime = Mathf.Min(14f + 0.4f * (level - 1), 34f) * Mathf.Sqrt(sizeFactor) / 3f;
+        curFallTime = Mathf.Max(curFallTime, loop + 1f);
+        UpdateCraftInfo();
+        return distance / curFallTime;
+    }
+
+    void UpdateCraftInfo()
+    {
+        int done = Mathf.Min(shapesDone, shapesTotal);
+        int pct = Mathf.RoundToInt(craftSum / Mathf.Max(1, shapesTotal) * 100f);
+        ui.SetInfo(Loc.T("craft_info", Mathf.Min(done + 1, shapesTotal), shapesTotal, pct));
+    }
+
+    /// <summary>Craft beam: while the player holds the piece, the beam slowly runs along the
+    /// hole's outline, turning at every corner, and cuts only outside the clean shape. Material
+    /// that gets separated from the shape drops away, leaving the clean original shape.</summary>
+    void CraftBeam(float dt, bool firing, Vector2 touch)
+    {
+        if (!firing || !shapeActive || tracePath.Count < 3)
+        {
+            tracing = false;
+            StopBeam();
+            if (shapeActive) ui.SetHint(Loc.T("craft_hint"));
+            return;
+        }
+        int n = tracePath.Count;
+        if (!tracing)
+        {
+            // start at the corner closest to where the player touched
+            float best = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                float d = (TraceToWorld(tracePath[i]) - touch).sqrMagnitude;
+                if (d < best) { best = d; traceSeg = i; }
+            }
+            traceT = 0f;
+            tracing = true;
+            beamReach = 0f;
+        }
+
+        float remaining = CraftTraceSpeed * userPower * dt;
+        int guard = 0;
+        while (remaining > 0f && guard++ < 64)
+        {
+            Vector2 a = TraceToWorld(tracePath[traceSeg]), b = TraceToWorld(tracePath[(traceSeg + 1) % n]);
+            float segLen = Mathf.Max(0.0001f, Vector2.Distance(a, b));
+            float left = (1f - traceT) * segLen;
+            if (remaining < left) { traceT += remaining / segLen; remaining = 0f; }
+            else
+            {
+                remaining -= left;
+                traceSeg = (traceSeg + 1) % n;
+                traceT = 0f;
+                CornerBounce(TraceToWorld(tracePath[traceSeg]), b - a);
+            }
+        }
+        Vector2 pa = TraceToWorld(tracePath[traceSeg]), pb = TraceToWorld(tracePath[(traceSeg + 1) % n]);
+        Vector2 p = Vector2.Lerp(pa, pb, traceT);
+
+        power = 1;
+        aim = p;
+        wasFiring = true;
+        sfx.Beam(1);
+        ui.SetPower(0);
+        ui.SetHint("");
+
+        Vector2 toAim = aim - gunPos;
+        if (toAim.sqrMagnitude > 0.05f)
+            gunAngle = Mathf.LerpAngle(gunAngle, Mathf.Atan2(toAim.y, toAim.x) * Mathf.Rad2Deg, Mathf.Clamp01(dt * 30f));
+        recoil = Mathf.Lerp(recoil, 0.02f, dt * 20f);
+        PlaceGun(dt);
+        Vector2 tip = GunTip();
+
+        // cut around the trace point, never inside the clean shape
+        var protect = MoldInPieceSpace(moldY, StrictGrow * 0.5f);
+        removedCells.Clear();
+        Vector2 local = piece.tr.InverseTransformPoint(new Vector3(p.x, p.y, PieceZ));
+        bool hit = piece.DamageOutside(local, CraftRadius * Mathf.Sqrt(userPower), CraftDps * userPower * dt, removedCells, protect);
+        for (int i = 0; i < Mathf.Min(removedCells.Count, 3); i++)
+        {
+            Vector2 wp = piece.tr.TransformPoint(removedCells[Random.Range(0, removedCells.Count)]);
+            Emit(wp, Random.insideUnitCircle * 2f, new Color(1f, 0.6f, 0.2f), Random.Range(0.04f, 0.08f));
+        }
+        detachTimer -= dt;
+        if (removedCells.Count > 0 && detachTimer <= 0f)
+        {
+            detachTimer = 0.15f;
+            removedCells.Clear();
+            if (piece.RemoveDetached(protect, removedCells) > 0)
+            {
+                // cut-off chunks drop away
+                for (int i = 0; i < Mathf.Min(removedCells.Count, 120); i++)
+                {
+                    Vector2 wp = piece.tr.TransformPoint(removedCells[Random.Range(0, removedCells.Count)]);
+                    Emit(wp, new Vector2(Random.Range(-1.5f, 1.5f), Random.Range(-1f, 1.5f)), Color.Lerp(shapeColor, Color.white, 0.15f), Random.Range(0.1f, 0.22f), 1.4f);
+                }
+                sfx.Play(sfx.pop, 0.35f);
+                Haptics.Pulse(15);
+            }
+        }
+
+        // beam visuals: a calm green cutting beam
+        Color beamCol = new Color(0.45f, 1f, 0.6f);
+        SetBeamVisible(true);
+        Vector2 seg = p - tip;
+        float len = Mathf.Max(0.01f, seg.magnitude);
+        float bAng = Mathf.Atan2(seg.y, seg.x) * Mathf.Rad2Deg - 90f;
+        float flick = 1f + Mathf.Sin(Time.time * 40f) * 0.06f;
+        const float bz = PieceZ - 0.08f;
+        beamCore.tr.position = new Vector3(tip.x, tip.y, bz - 0.01f);
+        beamCore.tr.rotation = Quaternion.Euler(0, 0, bAng);
+        beamCore.tr.localScale = new Vector3(0.04f * flick, len, 1);
+        beamGlow.tr.position = new Vector3(tip.x, tip.y, bz);
+        beamGlow.tr.rotation = Quaternion.Euler(0, 0, bAng);
+        beamGlow.tr.localScale = new Vector3(0.18f * flick, len, 1);
+        SetMeshTint(beamGlow, new Color(beamCol.r, beamCol.g, beamCol.b, 0.55f));
+        SetMeshTint(beamCore, Color.Lerp(beamCol, Color.white, 0.8f));
+        impact.tr.position = new Vector3(p.x, p.y, bz - 0.02f);
+        impact.tr.localScale = Vector3.one * CraftRadius * (hit ? 2.2f : 1.4f) * flick;
+        SetMeshTint(impact, new Color(beamCol.r, beamCol.g, beamCol.b, 0.8f));
+    }
+
+    /// <summary>The craft beam 'bounces' off each corner of the outline: a small spark burst.</summary>
+    void CornerBounce(Vector2 corner, Vector2 incoming)
+    {
+        Vector2 back = -incoming.normalized;
+        for (int i = 0; i < 6; i++)
+            Emit(corner, (back + Random.insideUnitCircle * 0.8f) * Random.Range(1.5f, 3f), new Color(0.7f, 1f, 0.8f), 0.05f, 0.35f);
+        Haptics.Pulse(6);
+    }
+
+    const float BlastSlowdown = 1.875f; // 1.5x, then +1/4 more
+
+    float FallSpeedFor(float distance)
+    {
+        var moldAligned = Geo.Transform(moldLocal, Vector2.zero, moldRot, moldScale);
+        piece.Evaluate(moldAligned, moldAligned, moldAligned, MoldArea, false, out int over, out _);
+        float cs = piece.CellSize;
+        float excess = over * cs * cs;
+
+        // bigger pieces fall clearly slower (time grows with the piece's area)
+        float sizeFactor = Mathf.Clamp(Mathf.Pow(piece.SolidArea / 2.4f, 0.8f), 0.8f, 2.3f);
+        if (Craft) return CraftFallSpeed(distance, sizeFactor);
+        curFallTime = Mathf.Clamp(14f - 0.5f * (level - 1), 6f, 14f) * sizeFactor;
+        float react = Mathf.Max(1.2f, 3.2f - 0.15f * (level - 1));
+        float slack = Mathf.Max(1.3f, 3.0f - 0.15f * (level - 1));
+
+        float radius = BeamRadiusBase(1);
+        float dps = BeamDpsBase(1);
+        // time to break one layer of cells at hardness 1 (average falloff ~0.7), and how deep
+        // the beam digs per second; the frame rate caps it at roughly one layer per frame
+        float layerTime = 1f / (dps * 0.7f);
+        float depthSpeed = Mathf.Min(cs / layerTime, cs * 60f);
+        float areaRate = 2f * radius * depthSpeed * 0.6f; // the player sweeps, not a perfect line
+        float carveTime1 = excess / Mathf.Max(0.01f, areaRate);
+
+        if (cfg.timed)
+        {
+            // time attack: every piece gets 7–15 s depending on how much there is to carve
+            float difficulty = Mathf.Clamp01(carveTime1 * sizeFactor / 6f);
+            curFallTime = Mathf.Lerp(7f, 15f, difficulty);
+        }
+        float available = Mathf.Max(1f, curFallTime - react);
+        curHardness = carveTime1 < 0.05f ? 1f : Mathf.Clamp(available / (carveTime1 * slack), 0.35f, 4f);
+        // if even the softest material cannot be carved in time, stretch the fall instead
+        curCarveTime = carveTime1 * curHardness;
+        float need = react + curCarveTime * slack;
+        if (need > curFallTime) curFallTime = Mathf.Min(need, cfg.timed ? 15f : 30f);
+        // all Blast pieces fall 1/3 slower: 1.5x the time (timed levels: 10.5–22.5 s per piece)
+        curFallTime *= BlastSlowdown;
+
+        piece.SetHardness(curHardness);
+        ui.SetInfo(Loc.T("info", Mathf.RoundToInt(curFallTime),
+                   curHardness.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)));
+        return distance / curFallTime;
+    }
+
+    // the beam is a bit stronger than the material is tuned for, so cutting feels punchy
+    const float BeamBoostDps = 1.35f, BeamBoostRadius = 1.12f;
+    float BeamRadiusBase(int pw) => (pw == 2 ? 0.34f : 0.24f) * cfg.beamRadius;
+    float BeamDpsBase(int pw) => (pw == 2 ? 90f : 60f) * cfg.beamPower;
+    // the player's slider: higher = faster but wider (less precise) cutting
+    float BeamRadius(int pw) => BeamRadiusBase(1) * BeamBoostRadius * Mathf.Sqrt(EffectivePower);
+    float BeamDps(int pw) => BeamDpsBase(1) * BeamBoostDps * EffectivePower;
+
+    float userPower = 1f;
+
+    /// <summary>Tapping the power label steps through 0.5x, 1.0x, 1.5x ... within this level's
+    /// limits. 2.0x and above is OVERDRIVE: it only runs while the 3 s energy bar lasts, then
+    /// the beam drops back to 1.5x until the bar has recharged.</summary>
+    public void OnCyclePower()
+    {
+        sfx.Play(sfx.click, 0.6f);
+        float next = userPower + 0.5f;
+        if (next > cfg.userMax + 0.01f) next = cfg.userMin;
+        userPower = Mathf.Clamp(Mathf.Round(next * 2f) / 2f, cfg.userMin, cfg.userMax);
+        PlayerPrefs.SetFloat("beam_power", userPower);
+        RefreshPowerLabel();
+    }
+
+    float EffectivePower => power == 2 ? userPower : Mathf.Min(userPower, 1.5f);
+
+    void RefreshPowerLabel()
+    {
+        int st = 0;
+        if (userPower >= 2f) st = wasFiring && power == 2 ? 1 : energy < 0.05f ? 2 : 0;
+        ui.SetPowerLabel(userPower, st);
+    }
+
+    void ApplyShapeTransform()
+    {
+        piece.tr.position = shapePos;
+        piece.tr.rotation = Quaternion.Euler(0, 0, shapeRot);
+    }
+
+    List<Vector2> MoldInPieceSpace(float pieceY, float grow = 0f)
+    {
+        var outline = grow > 0f ? ShapeGen.Inset(moldLocal, -grow / moldScale) : moldLocal;
+        var world = Geo.Transform(outline, new Vector2(moldX, moldY), moldRot, moldScale);
+        Vector2 o = new Vector2(shapePos.x, pieceY);
+        for (int i = 0; i < world.Count; i++) world[i] -= o;
+        return Geo.Transform(world, Vector2.zero, -shapeRot, 1f);
+    }
+
+    float MoldArea => ShapeGen.TargetArea * moldScale * moldScale;
+
+    // ------------------------------------------------------------------ update
+
+    void Update()
+    {
+        float dt = Time.deltaTime;
+
+        if (state == GameState.Playing)
+        {
+            HandleControls(dt);
+            HandleGun(dt);
+            UpdateTimer(dt);
+            if (shapeActive) Fall(dt);
+            if (power != 2 || !wasFiring) energy = Mathf.Min(1f, energy + dt / OverdriveRecharge);
+            ui.SetEnergy(energy, wasFiring && power == 2);
+            RefreshPowerLabel();
+            UpdateTutorial(dt);
+        }
+        else StopBeam();
+
+        // idle: the gun keeps whatever direction the player gave it
+        if (!wasFiring) recoil = Mathf.MoveTowards(recoil, 0f, dt);
+        PlaceGun(dt);
+        // texture every frame, side walls every other frame (the expensive part)
+        piece.Refresh((Time.frameCount & 1) == 0 || !shapeActive);
+
+        if (moldAnim < 1f)
+        {
+            moldAnim = Mathf.Min(1f, moldAnim + dt / 0.35f);
+            RebuildPlate();
+        }
+        plateBounce = Mathf.MoveTowards(plateBounce, 0f, dt * 3f);
+        float bounce = Mathf.Sin(plateBounce * Mathf.PI * 3f) * plateBounce * 0.12f;
+        plate.tr.position = new Vector3(0, -bounce, 0);
+
+        if (shake > 0)
+        {
+            shake = Mathf.Max(0, shake - Time.unscaledDeltaTime);
+            cam.transform.position = camBase + new Vector3(Random.Range(-1f, 1f), Random.Range(-1f, 1f), 0) * shake * 0.5f;
+        }
+        else cam.transform.position = camBase;
+
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            if (state == GameState.Playing) OnPause();
+            else if (state == GameState.Paused) OnResume();
+        }
+    }
+
+    void HandleControls(float dt)
+    {
+        // pieces fall straight onto their hole; there is no sideways move or rotation any more
+        return;
+    }
+
+    void HandleControlsOld(float dt)
+    {
+        if (!shapeActive) return;
+        if (ui.rot.held || Input.GetKey(KeyCode.Q)) shapeRot += 120f * dt;
+        if (Input.GetKey(KeyCode.E)) shapeRot -= 120f * dt;
+        if (ui.moveL.held || Input.GetKey(KeyCode.A)) shapePos.x -= 4f * dt;
+        if (ui.moveR.held || Input.GetKey(KeyCode.D)) shapePos.x += 4f * dt;
+        shapePos.x = Mathf.Clamp(shapePos.x, -halfW + 0.4f, halfW - 0.4f);
+    }
+
+    void HandleGun(float dt)
+    {
+        var es = EventSystem.current;
+        int fingers = 0;
+        Vector2 screenSum = Vector2.zero;
+        bool held = false;
+
+        // gather pointers: real touches, or the mouse as finger 1000 in the editor
+        var ids = new List<int>(); var poss = new List<Vector2>(); var began = new List<bool>(); var ends = new List<bool>();
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            var t = Input.GetTouch(i);
+            ids.Add(t.fingerId); poss.Add(t.position);
+            began.Add(t.phase == TouchPhase.Began);
+            ends.Add(t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled);
+        }
+        bool mouseOverdrive = false;
+        if (Input.touchCount == 0 && (Input.GetMouseButton(0) || Input.GetMouseButtonDown(0) || Input.GetMouseButtonUp(0)))
+        {
+            ids.Add(1000); poss.Add(Input.mousePosition);
+            began.Add(Input.GetMouseButtonDown(0)); ends.Add(Input.GetMouseButtonUp(0));
+            mouseOverdrive = Input.GetMouseButton(1) || Input.GetKey(KeyCode.LeftShift);
+        }
+
+        for (int i = 0; i < ids.Count; i++)
+        {
+            int id = ids[i];
+            Vector2 sp = poss[i];
+            if (began[i])
+            {
+                bool overUi = es != null && (id == 1000 ? es.IsPointerOverGameObject() : es.IsPointerOverGameObject(id));
+                if (overUi) uiTouches.Add(id);
+                else if (gunFinger < 0 && OnGun(sp))
+                {
+                    gunFinger = id;
+                    gunGrabOffset = gunPos - ScreenToPlane(sp, GunZ);
+                    sfx.Play(sfx.click, 0.5f);
+                }
+                else if (OnPiece(sp)) shapeTouches.Add(id);
+            }
+
+            if (ends[i])
+            {
+                uiTouches.Remove(id);
+                shapeTouches.Remove(id);
+                if (id == gunFinger) gunFinger = -1; // released: the gun stays here
+                continue;
+            }
+            if (uiTouches.Contains(id)) continue;
+            if (id == gunFinger) { DragGunTo(sp); held = true; }
+            else if (shapeTouches.Contains(id)) { fingers++; screenSum += sp; }
+        }
+        if (fingers == 1 && mouseOverdrive) fingers = 2;
+        gunGrabbed = held || autoFingers > 0;
+        ui.SetHint("");
+
+        if (fingers == 0 && autoFingers == 0)
+        {
+            // idle: the barrel turns quickly to follow the falling piece
+            Vector2 look = (shapeActive ? (Vector2)shapePos : new Vector2(moldX, moldY)) - gunPos;
+            if (look.sqrMagnitude > 0.01f)
+                gunAngle = Mathf.LerpAngle(gunAngle, Mathf.Atan2(look.y, look.x) * Mathf.Rad2Deg, Mathf.Clamp01(dt * 18f));
+        }
+        if (Craft)
+        {
+            bool firing = fingers > 0 || autoFingers > 0;
+            Vector2 touch = fingers > 0 ? ScreenToPlane(screenSum / fingers, PieceZ) : autoAim;
+            CraftBeam(dt, firing, touch);
+            return;
+        }
+
+        Vector2 target;
+        if (autoFingers > 0)
+        {
+            fingers = autoFingers;
+            target = autoAim;
+        }
+        else if (fingers > 0)
+        {
+            target = ScreenToPlane(screenSum / fingers, PieceZ);
+        }
+        else
+        {
+            StopBeam();
+            return;
+        }
+
+        // OVERDRIVE = power set to 2.0x or more; it runs on a 3 s energy bar that recharges
+        power = userPower >= 2f && energy > 0.01f ? 2 : 1;
+        if (power == 2) energy = Mathf.Max(0f, energy - dt / cfg.overdriveSeconds);
+        if (!wasFiring) { lastAim = target; beamReach = 0f; }
+        aim = target;
+        wasFiring = true;
+        sfx.Beam(power);
+        ui.SetPower(power);
+
+        // the gun turns freely (360°) toward the target point
+        Vector2 toAim = aim - gunPos;
+        if (toAim.sqrMagnitude > 0.05f)
+            gunAngle = Mathf.LerpAngle(gunAngle, Mathf.Atan2(toAim.y, toAim.x) * Mathf.Rad2Deg, Mathf.Clamp01(dt * 25f));
+        recoil = Mathf.Lerp(recoil, power == 2 ? 0.07f : 0.03f, dt * 20f);
+        PlaceGun(dt);
+        Vector2 tip = GunTip();
+        Vector2 dir = (aim - tip).sqrMagnitude > 0.0001f ? (aim - tip).normalized : Vector2.up;
+
+        // The beam shoots out and keeps growing until it reaches the piece, however far it is.
+        // It stops at the first edge it meets and only erodes exposed edge cells.
+        float radius = BeamRadius(power);
+        float dps = BeamDps(power);
+        beamReach += BeamGrowSpeed * dt;
+        float maxLen = Mathf.Min(beamReach, Vector2.Distance(tip, aim) + 0.6f);        Vector2 end = tip + dir * maxLen;
+        bool hit = false;
+        if (shapeActive)
+        {
+            float step = piece.CellSize * 0.35f;
+            for (float d = 0f; d <= maxLen; d += step)
+            {
+                Vector2 p = tip + dir * d;
+                Vector2 local = piece.tr.InverseTransformPoint(new Vector3(p.x, p.y, PieceZ));
+                if (piece.SolidAt(local)) { end = p; hit = true; break; }
+            }
+            if (hit)
+            {
+                removedCells.Clear();
+                Vector2 localHit = piece.tr.InverseTransformPoint(new Vector3(end.x, end.y, PieceZ));
+                piece.Damage(localHit, radius, dps * dt, removedCells, true);
+                hapticTimer -= dt;
+                if (removedCells.Count > 0 && hapticTimer <= 0f) { Haptics.Pulse(power == 2 ? 12 : 7); hapticTimer = 0.12f; }
+                int emit = Mathf.Min(removedCells.Count, power == 2 ? 5 : 3);
+                for (int i = 0; i < emit; i++)
+                {
+                    Vector2 c = removedCells[Random.Range(0, removedCells.Count)];
+                    Vector2 wp = piece.tr.TransformPoint(c);
+                    Vector2 away = (-dir + Random.insideUnitCircle * 0.8f).normalized;
+                    Color col = Random.value < 0.5f ? shapeColor : new Color(1f, 0.6f, 0.2f);
+                    Emit(wp, away * Random.Range(1.2f, 2.8f), col, Random.Range(0.04f, 0.08f));
+                }
+            }
+        }
+        lastAim = aim;
+
+        Color beamCol = power == 2 ? BeamHot : BeamBlue;
+        if (hit && Random.value < (power == 2 ? 0.6f : 0.35f))
+            Emit(end, Random.insideUnitCircle * 2f - dir * 1.2f, Color.Lerp(beamCol, Color.white, 0.6f), 0.035f, 0.2f);
+
+        // beam visuals (ends where it hits the piece, or at its maximum range)
+        SetBeamVisible(true);
+        Vector2 seg = end - tip;
+        float len = Mathf.Max(0.01f, seg.magnitude);
+        float bAng = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f;
+        float flick = 1f + Mathf.Sin(Time.time * 50f) * 0.08f + Random.Range(-0.05f, 0.05f);
+        float coreW = radius * 0.3f * flick;
+        float glowW = radius * 1.2f * flick;
+        const float bz = PieceZ - 0.08f;
+        beamCore.tr.position = new Vector3(tip.x, tip.y, bz - 0.01f);
+        beamCore.tr.rotation = Quaternion.Euler(0, 0, bAng);
+        beamCore.tr.localScale = new Vector3(coreW, len, 1);
+        beamGlow.tr.position = new Vector3(tip.x, tip.y, bz);
+        beamGlow.tr.rotation = Quaternion.Euler(0, 0, bAng);
+        beamGlow.tr.localScale = new Vector3(glowW, len, 1);
+        SetMeshTint(beamGlow, new Color(beamCol.r, beamCol.g, beamCol.b, 0.55f));
+        SetMeshTint(beamCore, Color.Lerp(beamCol, Color.white, 0.8f));
+        impact.tr.position = new Vector3(end.x, end.y, bz - 0.02f);
+        impact.tr.localScale = Vector3.one * (hit ? radius * 2.2f : 0.08f) * flick;
+        SetMeshTint(impact, new Color(beamCol.r, beamCol.g, beamCol.b, hit ? 0.85f : 0.35f));
+    }
+    static void SetMeshTint(MeshObj m, Color c)
+    {
+        var cols = m.mesh.colors;
+        for (int i = 0; i < cols.Length; i++) cols[i] = new Color(c.r, c.g, c.b, c.a * (cols[i].a > 0.01f ? 1f : 0f));
+        m.mesh.colors = cols;
+    }
+
+    void StopBeam()
+    {
+        if (!wasFiring) return;
+        wasFiring = false;
+        SetBeamVisible(false);
+        sfx.Beam(0);
+        ui.SetPower(0);
+    }
+
+    void Fall(float dt)
+    {
+        bool fast = ui.drop.held || Input.GetKey(KeyCode.DownArrow);
+        shapePos.y -= curSpeed * (fast ? 5f : 1f) * dt;
+        bool landed = shapePos.y <= moldY;
+        if (landed) shapePos.y = moldY;
+        ApplyShapeTransform();
+
+        // guide: the hole's outline projected onto the falling piece
+        guide.tr.position = new Vector3(moldX, shapePos.y, PieceZ - 0.05f);
+        guide.tr.rotation = Quaternion.Euler(0, 0, moldRot);
+        guide.tr.localScale = Vector3.one * moldScale;
+        float pulse = cfg.guideAlpha * (0.75f + 0.25f * Mathf.Sin(Time.time * 5f));
+        if (guideBase != null)
+        {
+            if (guideCols == null || guideCols.Length != guideBase.Length) guideCols = new Color[guideBase.Length];
+            for (int i = 0; i < guideBase.Length; i++) { var c = guideBase[i]; c.a *= pulse; guideCols[i] = c; }
+            guide.mesh.colors = guideCols;
+        }
+
+        fitTimer -= dt;
+        if (fitTimer <= 0)
+        {
+            fitTimer = 0.12f;
+            liveFit = EvaluateFit(true, out liveState);
+        }
+        float topScreen = cam.WorldToScreenPoint(new Vector3(0, plateTop, 0)).y;
+        ui.SetFit(true, liveFit, (int)liveState, topScreen);
+
+        if (landed) StartCoroutine(Resolve());
+    }
+
+    IEnumerator Resolve()
+    {
+        shapeActive = false;
+        guide.go.SetActive(false);
+        ui.SetFit(false, 0, 0, 0);
+
+        var moldPiece = MoldInPieceSpace(moldY);
+        // Rule: the piece must fit inside the hole. If it fits, the score is how much of the
+        // hole it fills; a thin sliver sticking out costs 20%; more than that scores nothing.
+        float fill = EvaluateFit(true, out FitState fitState);
+        bool pass = fitState != FitState.Overflow && piece.solid > 0;
+        bool tight = fitState == FitState.Tight;
+        float iou = pass ? fill : 0f;
+        int pct = Mathf.RoundToInt(fill * 100);
+        int index = shapesDone;
+        shapesDone++;
+        sumIoU += iou;
+        // craft: every piece is worth an equal share of the level (shares add up to 100%)
+        if (Craft) craftSum += pass ? (tight ? fill * TightPenalty : fill) : 0f;
+        ui.MarkDot(index, iou, pass);
+        Vector3 center = new Vector3(moldX, moldY, 0);
+
+        if (pass)
+        {
+            combo++;
+            fitsCount++;
+            int pts = Mathf.RoundToInt(pct * cfg.mult * (1f + 0.2f * Mathf.Min(combo - 1, 5)));
+            bool perfect = pct >= 90 && !tight;
+            if (perfect) pts += Mathf.RoundToInt(50 * cfg.mult);
+            if (tight) pts = Mathf.RoundToInt(pts * TightPenalty);
+            if (golden) pts *= 2;
+            score += pts;
+            sfx.Play(perfect ? sfx.perfect : sfx.pop);
+            string word = Loc.T(tight ? "tightfit" : perfect ? "perfect" : pct >= 70 ? "great" : pct >= 40 ? "good" : "fitsw");
+            Color wc = tight ? new Color(1f, 0.65f, 0.25f) : perfect ? new Color(1f, 0.9f, 0.3f) : pct >= 72 ? new Color(0.5f, 1f, 0.65f) : Color.white;
+            ui.Feedback(word, wc);
+            ui.Popup("+" + pts + (golden ? "  " + Loc.T("gold") : "") + "\n" + Loc.T("filled", pct), center + Vector3.up * 2.6f, golden ? new Color(1f, 0.85f, 0.3f) : Color.white);
+            Haptics.Pulse(perfect ? 45 : 25);
+            if (perfect) { ui.Flash(new Color(1f, 0.95f, 0.7f, 0.55f)); ui.StartCoroutine(SlowMo(0.3f, 0.35f)); }
+            else ui.StartCoroutine(SlowMo(0.5f, 0.2f));
+            plateBounce = 1f;
+
+            // whatever does not fit through the hole gets blasted off the plate
+            removedCells.Clear();
+            var strictPiece = MoldInPieceSpace(moldY, StrictGrow);
+            piece.RemoveWhere(c => !Geo.Inside(strictPiece, c), removedCells);
+            BlastCells(removedCells, 160);
+            piece.Refresh();
+            StartCoroutine(Burst(perfect ? new Color(1f, 0.9f, 0.4f) : Color.white));
+            StartCoroutine(SinkPiece());
+        }
+        else
+        {
+            combo = 0;
+            if (!Craft) lives--; // craft has no lives: a failed piece just scores 0% of its share
+            sfx.Play(sfx.blast);
+            shake = 0.35f;
+            Haptics.Pulse(160);
+            ui.Feedback(Loc.T(piece.solid > 0 ? "overflow_fb" : "empty"), new Color(1f, 0.4f, 0.4f));
+            removedCells.Clear();
+            piece.RemoveWhere(c => true, removedCells);
+            BlastCells(removedCells, 220);
+            piece.SetVisible(false);
+        }
+        ui.UpdateHud(level, score, lives, combo);
+        if (Craft) UpdateCraftInfo();
+
+        yield return new WaitForSeconds(0.9f);
+
+        if (lives <= 0)
+        {
+            state = GameState.GameOver;
+            StopBeam();
+            SaveBest();
+            sfx.Play(sfx.lose);
+            ui.ShowOver(score, best);
+        }
+        else if (cfg.timed ? timeUp : shapesDone >= shapesTotal) CompleteLevel();
+        else NextShape();
+    }
+
+    float timeLeft;
+    bool timeUp;
+    int fitsCount;
+
+    static string FormatTime(float t)
+    {
+        int s = Mathf.Max(0, Mathf.CeilToInt(t));
+        return (s / 60) + ":" + (s % 60).ToString("00");
+    }
+
+    void UpdateTimer(float dt)
+    {
+        if (!cfg.timed || timeUp) return;
+        timeLeft -= dt;
+        ui.SetTimer(Loc.T("timer", FormatTime(timeLeft), fitsCount, cfg.target), timeLeft < 10f);
+        if (timeLeft > 0f) return;
+        timeUp = true;
+        if (shapeActive)
+        {
+            // time is up while a piece is falling: it simply shatters, no penalty
+            shapeActive = false;
+            guide.go.SetActive(false);
+            ui.SetFit(false, 0, 0, 0);
+            removedCells.Clear();
+            piece.RemoveWhere(c => true, removedCells);
+            BlastCells(removedCells, 160);
+            piece.SetVisible(false);
+            CompleteLevel();
+        }
+        // otherwise the running Resolve() finishes the level
+    }
+
+    void CompleteLevel()
+    {
+        if (state != GameState.Playing) return;
+        StopAllCoroutines();
+        {
+            state = GameState.LevelComplete;
+            StopBeam();
+            float acc = sumIoU / Mathf.Max(1, cfg.timed ? shapesDone : shapesTotal);
+            int starCount = cfg.timed
+                ? (fitsCount >= cfg.target ? 3 : fitsCount >= Mathf.CeilToInt(cfg.target * 0.6f) ? 2 : 1)
+                : (acc >= 0.75f ? 3 : acc >= 0.55f ? 2 : 1);
+            if (Craft)
+            {
+                // craft result = sum of the equal shares of all pieces
+                acc = craftSum / Mathf.Max(1, shapesTotal);
+                if (acc < 0.5f)
+                {
+                    state = GameState.GameOver;
+                    SaveBest();
+                    sfx.Play(sfx.lose);
+                    ui.ShowOver(score, best, Loc.T("craft_fail", Mathf.RoundToInt(acc * 100)));
+                    return;
+                }
+                starCount = acc >= 0.85f ? 3 : acc >= 0.65f ? 2 : 1;
+            }
+            PlayerPrefs.SetInt(ProgressKey, Mathf.Min(UIManager.LevelCount, Mathf.Max(MaxUnlocked, level + 1)));
+            PlayerPrefs.SetInt(StarsKey(level), Mathf.Max(PlayerPrefs.GetInt(StarsKey(level), 0), starCount));
+            SaveBest();
+            sfx.Play(sfx.win);
+            for (int i = 0; i < 90; i++)
+                Emit(new Vector2(Random.Range(-halfW, halfW), screenTopY + 0.5f), new Vector2(Random.Range(-2f, 2f), Random.Range(-6f, -1f)),
+                    Color.HSVToRGB(Random.value, 0.7f, 1f), Random.Range(0.12f, 0.28f), 2f);
+            ui.ShowComplete(level, score, starCount, Craft ? Loc.T("craft_score", Mathf.RoundToInt(acc * 100)) : Loc.T("accuracy", Mathf.RoundToInt(acc * 100)));
+        }
+    }
+
+    // ------------------------------------------------------------------ tutorial
+
+    bool tutorialOn;
+    float tutT;
+
+    /// <summary>Level 1 hint: a finger icon first shows dragging the gun, then tapping the
+    /// piece. It disappears for good once the player has fired at a piece.</summary>
+    void UpdateTutorial(float dt)
+    {
+        if (!tutorialOn || !shapeActive || autoFingers > 0) { ui.SetTutorial(false, Vector2.zero, false, ""); return; }
+        if (wasFiring)
+        {
+            tutorialOn = false;
+            PlayerPrefs.SetInt("tutorial_done", 1);
+            ui.SetTutorial(false, Vector2.zero, false, "");
+            return;
+        }
+        tutT += Time.unscaledDeltaTime;
+        float cycle = tutT % 4.6f;
+        Vector2 gunS = cam.WorldToScreenPoint(new Vector3(gunPos.x, gunPos.y, GunZ));
+        Vector2 side = gunPos + new Vector2(gunPos.x > 0 ? -1.8f : 1.8f, -0.4f);
+        Vector2 sideS = cam.WorldToScreenPoint(new Vector3(side.x, side.y, GunZ));
+        Vector2 pieceS = cam.WorldToScreenPoint(shapePos);
+        if (cycle < 2.4f)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((cycle - 0.4f) / 1.6f));
+            ui.SetTutorial(true, Vector2.Lerp(gunS, sideS, k), cycle > 0.3f && cycle < 2.1f, Loc.T("tut_drag"));
+        }
+        else ui.SetTutorial(true, pieceS, Mathf.Repeat(cycle, 0.6f) < 0.35f, Loc.T("tut_fire"));
+    }
+
+    /// <summary>Very short slow motion when a piece drops into the hole (unscaled time).</summary>
+    IEnumerator SlowMo(float scale, float duration)
+    {
+        if (state != GameState.Playing) yield break;
+        Time.timeScale = scale;
+        yield return new WaitForSecondsRealtime(duration);
+        if (state != GameState.Paused) Time.timeScale = 1f;
+    }
+
+    void SaveBest()
+    {
+        if (score > best) best = score;
+        PlayerPrefs.SetInt("best", best);
+        PlayerPrefs.Save();
+    }
+
+    void BlastCells(List<Vector2> cells, int max)
+    {
+        if (cells.Count == 0) return;
+        int count = Mathf.Min(max, cells.Count);
+        Vector2 c0 = piece.tr.position;
+        for (int i = 0; i < count; i++)
+        {
+            Vector2 c = cells[Random.Range(0, cells.Count)];
+            Vector2 wp = piece.tr.TransformPoint(c);
+            Vector2 dir = (wp - c0).normalized;
+            Vector2 vel = dir * Random.Range(2f, 6f) + Vector2.up * Random.Range(1f, 5f);
+            Color col = Color.Lerp(shapeColor, Color.white, Random.Range(0f, 0.3f));
+            Emit(wp, vel, col, Random.Range(0.1f, 0.24f));
+        }
+    }
+
+    IEnumerator SinkPiece()
+    {
+        float e = 0, dur = 0.6f;
+        Vector3 start = shapePos;
+        Vector3 end = new Vector3(moldX, moldY, HoleDepth - Carvable.Depth - 0.1f);
+        while (e < dur)
+        {
+            e += Time.deltaTime;
+            float k = Mathf.Clamp01(e / dur);
+            shapePos = Vector3.Lerp(start, end, Ease.InCubic(k));
+            ApplyShapeTransform();
+            yield return null;
+        }
+        yield return new WaitForSeconds(0.15f);
+        piece.SetVisible(false);
+    }
+
+    IEnumerator Burst(Color color)
+    {
+        burst.go.SetActive(true);
+        var outer = ShapeGen.Inset(moldLocal, -0.25f);
+        float e = 0, dur = 0.55f;
+        var mb = new MeshBuilder();
+        while (e < dur)
+        {
+            e += Time.deltaTime;
+            float k = Mathf.Clamp01(e / dur);
+            Color c = color; c.a = (1f - k) * 0.85f;
+            mb.Clear();
+            mb.Ring(moldLocal, outer, c, new Color(c.r, c.g, c.b, 0));
+            mb.Apply(burst.mesh);
+            burst.tr.position = new Vector3(moldX, moldY, -0.05f);
+            burst.tr.rotation = Quaternion.Euler(0, 0, moldRot);
+            burst.tr.localScale = Vector3.one * moldScale * (1f + Ease.OutCubic(k) * 0.9f);
+            yield return null;
+        }
+        burst.go.SetActive(false);
+    }
+
+    // ------------------------------------------------------------------ automated screenshots
+
+    int autoFingers;
+    Vector2 autoAim;
+
+    IEnumerator AutoShot(string basePath)
+    {
+        Random.InitState(42);
+        yield return new WaitForSecondsRealtime(2f);
+        ScreenCapture.CaptureScreenshot(basePath + "_menu.png");
+        yield return new WaitForSecondsRealtime(0.5f);
+        int shotLevel = 1;
+        foreach (var a in System.Environment.GetCommandLineArgs())
+            if (a.StartsWith("-level=")) int.TryParse(a.Substring(7), out shotLevel);
+        OnSelectLevel(shotLevel);
+        yield return new WaitForSecondsRealtime(7.5f);
+        // carve material lying outside the hole's guide outline
+        float t = 0;
+        Vector2 cur = shapePos;
+        while (t < 3.2f && shapeActive)
+        {
+            t += Time.deltaTime;
+            autoFingers = t > 2.0f ? 2 : 1;
+            // show the gun dragged off to the side of the piece
+            Vector2 side = new Vector2(shapePos.x > 0 ? shapePos.x - 2.6f : shapePos.x + 2.6f, shapePos.y - 1.6f);
+            gunPos = Vector2.Lerp(gunPos, new Vector2(Mathf.Clamp(side.x, gunMin.x, gunMax.x), Mathf.Clamp(side.y, gunMin.y, gunMax.y)), Time.deltaTime * 4f);
+            gunGrabbed = true;
+            var moldP = MoldInPieceSpace(moldY);
+            for (int tries = 0; tries < 60; tries++)
+            {
+                int x = Random.Range(0, Carvable.N), y = Random.Range(0, Carvable.N);
+                if (!piece.Get(x, y)) continue;
+                Vector2 c = piece.CellCenter(x, y);
+                if (Geo.Inside(moldP, c)) continue;
+                Vector2 wpos = piece.tr.TransformPoint(c);
+                if (Vector2.Distance(wpos, cur) < 0.6f || tries > 50) { cur = Vector2.MoveTowards(cur, wpos, 0.08f); break; }
+            }
+            autoAim = cur;
+            yield return null;
+        }
+        ScreenCapture.CaptureScreenshot(basePath + "_game.png");
+        yield return null;
+        yield return new WaitForSecondsRealtime(0.3f);
+        autoFingers = 0;
+        yield return new WaitForSecondsRealtime(1f);
+        Application.Quit();
+    }
+}
