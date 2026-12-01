@@ -78,6 +78,7 @@ public class UIManager : MonoBehaviour
         BuildOver();
         BuildLevels();
         BuildSettings();
+        BuildShop();
         Loc.Changed += RefreshFonts;
     }
 
@@ -153,24 +154,110 @@ public class UIManager : MonoBehaviour
         var sub = UIKit.Box(m, "Sub", new Vector2(0.5f, 0.72f), new Vector2(0, -230), new Vector2(1000, 80));
         Loc.Bind(UIKit.Label(sub, "", 46, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, FontStyle.Normal), "subtitle");
 
-        // two game modes: Blast (free carving with the ray gun) and Craft (the beam traces the outline)
-        var play = UIKit.Button(m, "", Accent, new Vector2(0.5f, 0.4f), new Vector2(0, 40), new Vector2(760, 160), () => game.OnPlay(Game.PlayMode.Blast), 52);
-        menuPlay = play.GetComponentInChildren<Text>();
-        var craft = UIKit.Button(m, "", Green, new Vector2(0.5f, 0.4f), new Vector2(0, -150), new Vector2(760, 160), () => game.OnPlay(Game.PlayMode.Craft), 52);
-        menuCraft = craft.GetComponentInChildren<Text>();
-        LButton(m, "levels", Blue, new Vector2(0.5f, 0.4f), new Vector2(-195, -320), new Vector2(370, 120), () => game.OnLevels(Game.PlayMode.Blast), 46);
-        LButton(m, "settings", Purple, new Vector2(0.5f, 0.4f), new Vector2(195, -320), new Vector2(370, 120), () => game.OnSettings(), 46);
-        var bestRt = UIKit.Box(m, "Best", new Vector2(0.5f, 0.4f), new Vector2(0, -440), new Vector2(900, 70));
+        // header: gold on the left, player level with its XP bar on the right
+        menuGold = GoldPill(m, new Vector2(0f, 1f), new Vector2(175, -75), new Vector2(300, 96), 50);
+        var lvRt = UIKit.Box(m, "PlayerLevel", new Vector2(1f, 1f), new Vector2(-215, -75), new Vector2(380, 96));
+        UIKit.Img(lvRt, UIKit.Rounded, new Color(0, 0, 0, 0.3f), true);
+        var lvIcon = UIKit.Box(lvRt, "Icon", new Vector2(0f, 0.5f), new Vector2(50, 0), new Vector2(70, 70));
+        UIKit.Img(lvIcon, GunArt.Xp, Color.white);
+        var lvTxt = UIKit.Rect(lvRt, "Lv", new Vector2(0, 0.42f), new Vector2(1, 1), new Vector2(95, 0), new Vector2(-14, -4));
+        menuPLevel = UIKit.Label(lvTxt, "", 36, Color.white, TextAnchor.MiddleLeft);
+        var bar = UIKit.Rect(lvRt, "XpBar", new Vector2(0, 0.18f), new Vector2(1, 0.38f), new Vector2(98, 0), new Vector2(-18, 0));
+        menuXpFill = XpBar(bar, out menuXpText);
+
+        // two game modes side by side: Blast (free carving) and Craft (the beam traces the outline)
+        blastCard = ModeCard(m, true, new Vector2(-255, 60), () => game.OnPlay(Game.PlayMode.Blast));
+        craftCard = ModeCard(m, false, new Vector2(255, 60), () => game.OnPlay(Game.PlayMode.Craft));
+
+        var market = LButton(m, "market", new Color(1f, 0.68f, 0.18f), new Vector2(0.5f, 0.4f), new Vector2(-255, -195), new Vector2(490, 140), () => game.OnMarket(), 50);
+        AddButtonIcon(market, GunArt.Coin);
+        var inv = LButton(m, "inventory", new Color(0.2f, 0.72f, 0.78f), new Vector2(0.5f, 0.4f), new Vector2(255, -195), new Vector2(490, 140), () => game.OnInventory(), 50);
+        AddButtonIcon(inv, GunArt.Icon(0));
+        LButton(m, "levels", Blue, new Vector2(0.5f, 0.4f), new Vector2(-255, -355), new Vector2(490, 120), () => game.OnLevels(Game.PlayMode.Blast), 46);
+        LButton(m, "settings", Purple, new Vector2(0.5f, 0.4f), new Vector2(255, -355), new Vector2(490, 120), () => game.OnSettings(), 46);
+        var bestRt = UIKit.Box(m, "Best", new Vector2(0.5f, 0.4f), new Vector2(0, -465), new Vector2(900, 70));
         menuBest = UIKit.Label(bestRt, "", 44, Color.white);
 
-        var help = UIKit.Box(m, "Help", new Vector2(0.5f, 0.08f), Vector2.zero, new Vector2(1000, 200));
+        var help = UIKit.Box(m, "Help", new Vector2(0.5f, 0.07f), Vector2.zero, new Vector2(1000, 200));
         Loc.Bind(UIKit.Label(help, "", 32, new Color(1, 1, 1, 0.8f), TextAnchor.MiddleCenter, FontStyle.Normal), "help");
         if (Game.AdminBuild)
         {
-            var adm = UIKit.Box(m, "Admin", new Vector2(0f, 1f), new Vector2(130, -50), new Vector2(220, 60));
+            var adm = UIKit.Box(m, "Admin", new Vector2(0.5f, 1f), new Vector2(0, -75), new Vector2(220, 60));
             UIKit.Label(adm, "ADMIN", 40, new Color(1f, 0.85f, 0.3f));
+            // test helpers: free gold and player levels to try the market
+            UIKit.Button(m, "+5000", new Color(0.85f, 0.6f, 0.1f, 0.9f), new Vector2(0.5f, 1f), new Vector2(-110, -150), new Vector2(200, 70), () => game.OnAdminGold(), 34);
+            UIKit.Button(m, "+1 LV", new Color(0.3f, 0.55f, 0.95f, 0.9f), new Vector2(0.5f, 1f), new Vector2(110, -150), new Vector2(200, 70), () => game.OnAdminXp(), 34);
         }
     }
+
+    Text menuGold, menuPLevel, menuXpText;
+    RectTransform menuXpFill;
+    ModeCardRefs blastCard, craftCard;
+
+    class ModeCardRefs { public Text level, gun; public RectTransform root; }
+
+    /// <summary>A big tappable card for one game mode: name, level, equipped gun.</summary>
+    ModeCardRefs ModeCard(Transform parent, bool blast, Vector2 pos, System.Action onClick)
+    {
+        Color col = blast ? Accent : Green;
+        var rt = UIKit.Box(parent, blast ? "BlastCard" : "CraftCard", new Vector2(0.5f, 0.4f), pos, new Vector2(490, 320));
+        var sh = UIKit.Img(rt, UIKit.Rounded, new Color(0, 0, 0, 0.28f), true);
+        sh.rectTransform.offsetMin = new Vector2(0, -16); sh.rectTransform.offsetMax = new Vector2(0, -16);
+        var bg = rt.gameObject.AddComponent<Image>();
+        bg.sprite = UIKit.Rounded; bg.type = Image.Type.Sliced; bg.color = col;
+        var hi = UIKit.Img(rt, UIKit.Rounded, new Color(1, 1, 1, 0.16f), true);
+        hi.rectTransform.anchorMin = new Vector2(0, 0.55f);
+        hi.rectTransform.offsetMin = new Vector2(10, 0); hi.rectTransform.offsetMax = new Vector2(-10, -10);
+        var b = rt.gameObject.AddComponent<Button>();
+        b.targetGraphic = bg;
+        b.onClick.AddListener(() => onClick());
+        rt.gameObject.AddComponent<PressScale>();
+        var ic = UIKit.Box(rt, "Icon", new Vector2(1f, 1f), new Vector2(-70, -70), new Vector2(110, 110));
+        var icImg = UIKit.Img(ic, blast ? UIKit.Icon(UIIcon.Star) : UIKit.Icon(UIIcon.Morph), new Color(1, 1, 1, 0.35f));
+        icImg.preserveAspect = true;
+        var name = UIKit.Rect(rt, "Name", new Vector2(0, 0.5f), new Vector2(1, 0.95f), new Vector2(30, 0), new Vector2(-20, 0));
+        Loc.Bind(UIKit.Label(name, "", 78, Color.white, TextAnchor.MiddleLeft), blast ? "blast_title" : "craft_title");
+        var lv = UIKit.Rect(rt, "Level", new Vector2(0, 0.28f), new Vector2(1, 0.52f), new Vector2(32, 0), new Vector2(-20, 0));
+        var refs = new ModeCardRefs { root = rt };
+        refs.level = UIKit.Label(lv, "", 42, Color.white, TextAnchor.MiddleLeft);
+        var gn = UIKit.Rect(rt, "Gun", new Vector2(0, 0.05f), new Vector2(1, 0.27f), new Vector2(32, 0), new Vector2(-20, 0));
+        refs.gun = UIKit.Label(gn, "", 32, new Color(1, 1, 1, 0.9f), TextAnchor.MiddleLeft, FontStyle.Normal);
+        return refs;
+    }
+
+    static void AddButtonIcon(Button b, Sprite s)
+    {
+        var rt = UIKit.Box(b.transform, "Icon", new Vector2(0f, 0.5f), new Vector2(62, 0), new Vector2(76, 76));
+        UIKit.Img(rt, s, Color.white).preserveAspect = true;
+        var t = b.GetComponentInChildren<Text>();
+        t.rectTransform.offsetMin = new Vector2(70, 0);
+    }
+
+    /// <summary>A dark pill with a coin and an amount.</summary>
+    Text GoldPill(Transform parent, Vector2 anchor, Vector2 pos, Vector2 size, int fontSize)
+    {
+        var rt = UIKit.Box(parent, "Gold", anchor, pos, size);
+        UIKit.Img(rt, UIKit.Rounded, new Color(0, 0, 0, 0.3f), true);
+        var ic = UIKit.Box(rt, "Coin", new Vector2(0f, 0.5f), new Vector2(size.y * 0.5f + 4, 0), new Vector2(size.y * 0.72f, size.y * 0.72f));
+        UIKit.Img(ic, GunArt.Coin, Color.white);
+        var t = UIKit.Rect(rt, "Amount", Vector2.zero, Vector2.one, new Vector2(size.y + 6, 0), new Vector2(-16, 0));
+        return UIKit.Label(t, "0", fontSize, new Color(1f, 0.9f, 0.45f), TextAnchor.MiddleLeft);
+    }
+
+    /// <summary>A thin rounded progress bar; returns the fill rect (set anchorMax.x).</summary>
+    static RectTransform XpBar(RectTransform bar, out Text label)
+    {
+        UIKit.Img(bar, UIKit.Rounded, new Color(0, 0, 0, 0.35f), true);
+        var fill = UIKit.Rect(bar, "Fill", Vector2.zero, new Vector2(0.3f, 1f), new Vector2(3, 3), new Vector2(-3, -3));
+        var img = fill.gameObject.AddComponent<Image>();
+        img.sprite = UIKit.Rounded; img.type = Image.Type.Sliced; img.color = new Color(0.45f, 0.85f, 1f); img.raycastTarget = false;
+        var lt = UIKit.Rect(bar, "Label", Vector2.zero, Vector2.one);
+        label = UIKit.Label(lt, "", 20, Color.white);
+        label.GetComponent<Shadow>().enabled = false;
+        return fill;
+    }
+
+    static void SetBar(RectTransform fill, float k) => fill.anchorMax = new Vector2(Mathf.Clamp(k, 0.04f, 1f), 1f);
 
     int menuLevel = 1, menuBestScore;
 
@@ -179,11 +266,22 @@ public class UIManager : MonoBehaviour
         HideAll();
         menu.SetActive(true);
         menuLevel = level; menuBestScore = best;
-        menuPlay.text = Loc.T("blast_play", level);
-        menuCraft.text = Loc.T("craft_play", craftLevel);
+        blastCard.level.text = Loc.T("mode_lv", level);
+        craftCard.level.text = Loc.T("mode_lv", craftLevel);
+        blastCard.gun.text = GunName(Progress.Equipped(false));
+        craftCard.gun.text = GunName(Progress.Equipped(true));
         menuBest.text = best > 0 ? Loc.T("best", best) : "";
+        menuGold.text = Progress.Gold.ToString();
+        int pl = Progress.Level;
+        menuPLevel.text = Loc.T("player_lv", pl);
+        SetBar(menuXpFill, (float)Progress.Xp / Progress.XpNeed(pl));
+        menuXpText.text = Progress.Xp + " / " + Progress.XpNeed(pl) + " XP";
         StartCoroutine(UIKit.PopIn(title, 0.5f));
+        StartCoroutine(UIKit.PopIn(blastCard.root, 0.4f, 0.1f));
+        StartCoroutine(UIKit.PopIn(craftCard.root, 0.4f, 0.18f));
     }
+
+    public static string GunName(int i) => Loc.T("g_" + Guns.Get(i).key + "_name");
 
     // ---------------- HUD ----------------
     void BuildHud()
@@ -219,6 +317,10 @@ public class UIManager : MonoBehaviour
         powerCaption.GetComponent<Shadow>().enabled = false;
         var valRt = UIKit.Rect(pwr, "Value", new Vector2(0, 0), new Vector2(1, 0.68f));
         powerValue = UIKit.Label(valRt, "1.0x", 50, new Color(0.78f, 0.78f, 0.82f), TextAnchor.MiddleCenter, FontStyle.Bold);
+
+        // gold earned in this level: a small pill under the lives, out of the play area
+        hudGold = GoldPill(h, new Vector2(1f, 1f), new Vector2(-140, -170), new Vector2(230, 72), 38);
+        hudGold.transform.parent.parent.GetComponentInChildren<Image>().color = new Color(0, 0, 0, 0.2f);
 
         dotsRow = UIKit.Box(h, "Dots", new Vector2(0.5f, 1f), new Vector2(0, -175), new Vector2(620, 40));
 
@@ -276,6 +378,14 @@ public class UIManager : MonoBehaviour
         timerText.color = urgent ? new Color(1f, 0.4f, 0.4f) : Color.white;
         float pulse = urgent ? 1f + 0.08f * Mathf.Abs(Mathf.Sin(Time.time * 6f)) : 1f;
         timerText.transform.localScale = Vector3.one * pulse;
+    }
+
+    Text hudGold;
+
+    /// <summary>Live gold of the running level (an estimate until the level ends).</summary>
+    public void SetLiveGold(int gold, int levelScore)
+    {
+        if (hudGold != null) hudGold.text = "+" + gold;
     }
 
     public void SetInfo(string s)
@@ -397,7 +507,7 @@ public class UIManager : MonoBehaviour
     Image tutDot, tutRing;
     Text tutText;
 
-    public void SetEnergy(float e, bool active)
+    public void SetEnergy(float e, bool active, bool heat = false)
     {
         if (energyRoot == null)
         {
@@ -411,7 +521,9 @@ public class UIManager : MonoBehaviour
         energyRoot.gameObject.SetActive(show);
         if (!show) return;
         energyFill.anchorMax = new Vector2(Mathf.Clamp01(e), 1f);
-        energyFillImg.color = active ? new Color(1f, 0.4f, 0.75f) : e < 0.02f ? new Color(0.6f, 0.6f, 0.7f) : new Color(0.35f, 0.95f, 1f);
+        energyFillImg.color = heat
+            ? (active ? new Color(1f, 0.45f, 0.1f) : e < 0.02f ? new Color(0.6f, 0.3f, 0.25f) : new Color(1f, 0.7f, 0.3f))
+            : active ? new Color(1f, 0.4f, 0.75f) : e < 0.02f ? new Color(0.6f, 0.6f, 0.7f) : new Color(0.35f, 0.95f, 1f);
     }
 
     public void Flash(Color c)
@@ -508,7 +620,7 @@ public class UIManager : MonoBehaviour
     void BuildComplete()
     {
         complete = Panel("Complete", true);
-        var card = Card(complete.transform, 1000);
+        var card = Card(complete.transform, 1260);
         compTitle = CardText(card, "", 80, CardInk, -150, 220);
         for (int i = 0; i < 3; i++)
         {
@@ -517,17 +629,81 @@ public class UIManager : MonoBehaviour
             stars.Add(UIKit.Img(rt, UIKit.Icon(UIIcon.Star), Color.white));
         }
         compScore = CardText(card, "", 60, new Color(0.25f, 0.25f, 0.35f), -540);
-        compAcc = CardText(card, "", 44, new Color(0.4f, 0.4f, 0.5f), -620);
+        compAcc = CardText(card, "", 44, new Color(0.4f, 0.4f, 0.5f), -615);
+        compReward = RewardBlock(card, -675);
         LButton(card, "next", Green, new Vector2(0.5f, 0f), new Vector2(0, 250), new Vector2(560, 150), () => game.OnNext());
         LButton(card, "menu", Blue, new Vector2(0.5f, 0f), new Vector2(0, 90), new Vector2(560, 120), () => game.OnMenu(), 50);
     }
 
-    public void ShowComplete(int level, int score, int starCount, string resultText)
+    /// <summary>What a finished level paid out.</summary>
+    public class Rewards
+    {
+        public int gold, xp, levelsGained, levelBefore, level, xpNow, xpNeed, totalGold;
+    }
+
+    class RewardRefs { public Text gold, xp, level, up, xpText; public RectTransform fill, root; }
+    RewardRefs compReward, overReward;
+
+    /// <summary>End-of-level summary rows: +gold, +XP and the player level bar.</summary>
+    RewardRefs RewardBlock(RectTransform card, float y)
+    {
+        var r = new RewardRefs();
+        r.root = UIKit.Box(card, "Rewards", new Vector2(0.5f, 1f), new Vector2(0, y - 110), new Vector2(760, 220));
+        UIKit.Img(r.root, UIKit.Rounded, new Color(0.2f, 0.22f, 0.4f, 0.08f), true);
+        var gIcon = UIKit.Box(r.root, "Coin", new Vector2(0f, 1f), new Vector2(70, -50), new Vector2(64, 64));
+        UIKit.Img(gIcon, GunArt.Coin, Color.white);
+        var gt = UIKit.Rect(r.root, "Gold", new Vector2(0, 0.55f), new Vector2(0.5f, 1f), new Vector2(115, 0), Vector2.zero);
+        r.gold = UIKit.Label(gt, "", 46, new Color(0.85f, 0.55f, 0.05f), TextAnchor.MiddleLeft);
+        r.gold.GetComponent<Shadow>().enabled = false;
+        var xIcon = UIKit.Box(r.root, "Xp", new Vector2(0.5f, 1f), new Vector2(50, -50), new Vector2(60, 60));
+        UIKit.Img(xIcon, GunArt.Xp, Color.white);
+        var xt = UIKit.Rect(r.root, "XpT", new Vector2(0.5f, 0.55f), new Vector2(1f, 1f), new Vector2(95, 0), Vector2.zero);
+        r.xp = UIKit.Label(xt, "", 46, new Color(0.2f, 0.5f, 0.9f), TextAnchor.MiddleLeft);
+        r.xp.GetComponent<Shadow>().enabled = false;
+        var lt = UIKit.Rect(r.root, "Lv", new Vector2(0, 0.28f), new Vector2(1, 0.55f), new Vector2(30, 0), new Vector2(-30, 0));
+        r.level = UIKit.Label(lt, "", 36, CardInk, TextAnchor.MiddleLeft);
+        r.level.GetComponent<Shadow>().enabled = false;
+        var ut = UIKit.Rect(r.root, "Up", new Vector2(0, 0.28f), new Vector2(1, 0.55f), new Vector2(30, 0), new Vector2(-30, 0));
+        r.up = UIKit.Label(ut, "", 36, new Color(0.2f, 0.7f, 0.35f), TextAnchor.MiddleRight);
+        r.up.GetComponent<Shadow>().enabled = false;
+        var bar = UIKit.Rect(r.root, "Bar", new Vector2(0, 0.06f), new Vector2(1, 0.24f), new Vector2(30, 0), new Vector2(-30, 0));
+        r.fill = XpBar(bar, out r.xpText);
+        return r;
+    }
+
+    void FillRewards(RewardRefs r, Rewards w)
+    {
+        r.root.gameObject.SetActive(w != null);
+        if (w == null) return;
+        r.gold.text = Loc.T("earn_gold", w.gold);
+        r.xp.text = Loc.T("earn_xp", w.xp);
+        r.level.text = Loc.T("player_lv", w.level);
+        r.up.text = w.levelsGained > 0 ? Loc.T("level_up") : "";
+        r.xpText.text = w.xpNow + " / " + w.xpNeed + " XP";
+        StartCoroutine(FillBar(r.fill, w.levelsGained > 0 ? 0f : Mathf.Max(0f, w.xpNow - w.xp) / (float)w.xpNeed, (float)w.xpNow / w.xpNeed));
+        if (w.levelsGained > 0) StartCoroutine(UIKit.PopIn(r.up.transform, 0.4f, 0.9f));
+    }
+
+    IEnumerator FillBar(RectTransform fill, float from, float to)
+    {
+        SetBar(fill, from);
+        yield return new WaitForSecondsRealtime(0.6f);
+        float e = 0;
+        while (e < 0.8f)
+        {
+            e += Time.unscaledDeltaTime;
+            SetBar(fill, Mathf.Lerp(from, to, Ease.OutCubic(Mathf.Clamp01(e / 0.8f))));
+            yield return null;
+        }
+    }
+
+    public void ShowComplete(int level, int score, int starCount, string resultText, Rewards rw = null)
     {
         complete.SetActive(true);
         compTitle.text = Loc.T("complete", level);
         compScore.text = Loc.T("score", score);
         compAcc.text = resultText;
+        FillRewards(compReward, rw);
         var card = complete.transform.GetChild(0);
         StartCoroutine(UIKit.PopIn(card, 0.45f));
         for (int i = 0; i < 3; i++)
@@ -542,19 +718,21 @@ public class UIManager : MonoBehaviour
     void BuildOver()
     {
         over = Panel("Over", true);
-        var card = Card(over.transform, 860);
+        var card = Card(over.transform, 1080);
         Loc.Bind(CardText(card, "", 90, new Color(0.9f, 0.3f, 0.35f), -120), "gameover");
-        overScore = CardText(card, "", 66, new Color(0.25f, 0.25f, 0.35f), -260);
-        overBest = CardText(card, "", 46, new Color(0.4f, 0.4f, 0.5f), -350);
+        overScore = CardText(card, "", 66, new Color(0.25f, 0.25f, 0.35f), -250);
+        overBest = CardText(card, "", 46, new Color(0.4f, 0.4f, 0.5f), -335);
+        overReward = RewardBlock(card, -420);
         LButton(card, "retry", Accent, new Vector2(0.5f, 0f), new Vector2(0, 250), new Vector2(560, 150), () => game.OnRetry());
         LButton(card, "menu", Blue, new Vector2(0.5f, 0f), new Vector2(0, 90), new Vector2(560, 120), () => game.OnMenu(), 50);
     }
 
-    public void ShowOver(int score, int best, string message = null)
+    public void ShowOver(int score, int best, string message = null, Rewards rw = null)
     {
         over.SetActive(true);
         overScore.text = Loc.T("score", score);
         overBest.text = message ?? Loc.T("best", best);
+        FillRewards(overReward, rw);
         StartCoroutine(UIKit.PopIn(over.transform.GetChild(0), 0.45f));
     }
 
@@ -661,11 +839,225 @@ public class UIManager : MonoBehaviour
             if (animate) StartCoroutine(UIKit.PopIn(b.transform, 0.3f, 0.015f * i));
         }
     }
+    // ---------------- MARKET / INVENTORY ----------------
+    GameObject shop;
+    Text shopTitle, shopGold, shopLevel, shopEquipped, shopPage;
+    Text cNum, cName, cTag, cDesc, cSpecialHead, cSpecial, cStatus, cRange;
+    Image cIcon, cAccent, cSpecialBox;
+    readonly Text[] cStatLabel = new Text[4], cStatValue = new Text[4];
+    readonly RectTransform[] cStatFill = new RectTransform[4];
+    readonly Image[] cStatFillImg = new Image[4];
+    Button cBuy, cEquipBlast, cEquipCraft;
+    Text cBuyText, cEquipBlastText, cEquipCraftText;
+    RectTransform shopCard;
+    bool shopInventory;
+    int shopPos;
+    readonly List<int> shopList = new List<int>();
+    static readonly Color CardDark = new Color(0.13f, 0.14f, 0.22f, 0.97f);
+    static readonly Color Disabled = new Color(0.45f, 0.45f, 0.55f, 0.95f);
+
+    Text CardLabel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, int size, Color c,
+        TextAnchor align = TextAnchor.MiddleLeft, FontStyle style = FontStyle.Bold)
+    {
+        var rt = UIKit.Rect(parent, name, aMin, aMax, oMin, oMax);
+        var t = UIKit.Label(rt, "", size, c, align, style);
+        t.GetComponent<Shadow>().enabled = false;
+        return t;
+    }
+
+    void BuildShop()
+    {
+        shop = Panel("Shop", false);
+        var s = shop.transform;
+        var tt = UIKit.Box(s, "Title", new Vector2(0.5f, 1f), new Vector2(0, -95), new Vector2(560, 120));
+        shopTitle = UIKit.Label(tt, "", 78, Color.white);
+        LButton(s, "back", Accent, new Vector2(0f, 1f), new Vector2(125, -95), new Vector2(210, 100), () => game.OnMenu(), 42);
+        shopGold = GoldPill(s, new Vector2(1f, 1f), new Vector2(-165, -95), new Vector2(290, 96), 48);
+        var lv = UIKit.Box(s, "PLevel", new Vector2(0.5f, 1f), new Vector2(0, -190), new Vector2(1000, 60));
+        shopLevel = UIKit.Label(lv, "", 38, new Color(1, 1, 1, 0.92f));
+        var eq = UIKit.Box(s, "Equipped", new Vector2(0.5f, 1f), new Vector2(0, -245), new Vector2(1000, 56));
+        shopEquipped = UIKit.Label(eq, "", 32, new Color(1f, 0.92f, 0.6f), TextAnchor.MiddleCenter, FontStyle.Normal);
+
+        // the gun card (dark, like the concept cards)
+        shopCard = UIKit.Box(s, "GunCard", new Vector2(0.5f, 0.5f), new Vector2(0, -40), new Vector2(980, 1240));
+        var sh = UIKit.Img(shopCard, UIKit.Rounded, new Color(0, 0, 0, 0.3f), true);
+        sh.rectTransform.offsetMin = new Vector2(0, -18); sh.rectTransform.offsetMax = new Vector2(0, -18);
+        UIKit.Img(shopCard, UIKit.Rounded, CardDark, true);
+        var accRt = UIKit.Rect(shopCard, "Accent", new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 30), new Vector2(14, -30));
+        cAccent = accRt.gameObject.AddComponent<Image>();
+        cAccent.raycastTarget = false;
+
+        var iconBg = UIKit.Box(shopCard, "IconBg", new Vector2(0f, 1f), new Vector2(190, -190), new Vector2(300, 300));
+        UIKit.Img(iconBg, UIKit.Circle, new Color(1, 1, 1, 0.06f));
+        cIcon = UIKit.Img(iconBg, GunArt.Icon(0), Color.white);
+        cIcon.preserveAspect = true;
+        cNum = CardLabel(shopCard, "Num", new Vector2(0, 1), new Vector2(1, 1), new Vector2(370, -85), new Vector2(-30, -35), 34, new Color(0.6f, 0.63f, 0.75f));
+        cName = CardLabel(shopCard, "Name", new Vector2(0, 1), new Vector2(1, 1), new Vector2(370, -170), new Vector2(-30, -85), 64, Color.white);
+        cName.horizontalOverflow = HorizontalWrapMode.Wrap;
+        cName.resizeTextForBestFit = true; cName.resizeTextMinSize = 32; cName.resizeTextMaxSize = 64;
+        cTag = CardLabel(shopCard, "Tag", new Vector2(0, 1), new Vector2(1, 1), new Vector2(370, -230), new Vector2(-30, -170), 40, Color.white);
+        var stRt = UIKit.Box(shopCard, "Status", new Vector2(0f, 1f), new Vector2(370 + 170, -290), new Vector2(340, 70));
+        UIKit.Img(stRt, UIKit.Rounded, new Color(1f, 0.8f, 0.25f), true);
+        cStatus = CardLabel(stRt, "T", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, 34, new Color(0.2f, 0.15f, 0.05f), TextAnchor.MiddleCenter);
+
+        cDesc = CardLabel(shopCard, "Desc", new Vector2(0, 1), new Vector2(1, 1), new Vector2(45, -480), new Vector2(-30, -360), 34,
+            new Color(0.85f, 0.87f, 0.95f), TextAnchor.UpperLeft, FontStyle.Normal);
+
+        string[] keys = { "st_width", "st_damage", "st_od", "st_charge" };
+        for (int i = 0; i < 4; i++)
+        {
+            float y = -540 - i * 70;
+            cStatLabel[i] = CardLabel(shopCard, "SL", new Vector2(0, 1), new Vector2(0, 1), new Vector2(45, y - 30), new Vector2(360, y + 30), 34, new Color(0.85f, 0.87f, 0.95f));
+            Loc.Bind(cStatLabel[i], keys[i]);
+            var track = UIKit.Rect(shopCard, "Track", new Vector2(0, 1), new Vector2(0, 1), new Vector2(370, y - 12), new Vector2(720, y + 12));
+            UIKit.Img(track, UIKit.Rounded, new Color(1, 1, 1, 0.12f), true);
+            cStatFill[i] = UIKit.Rect(track, "Fill", Vector2.zero, new Vector2(0.5f, 1f));
+            cStatFillImg[i] = cStatFill[i].gameObject.AddComponent<Image>();
+            cStatFillImg[i].sprite = UIKit.Rounded; cStatFillImg[i].type = Image.Type.Sliced; cStatFillImg[i].raycastTarget = false;
+            cStatValue[i] = CardLabel(shopCard, "SV", new Vector2(0, 1), new Vector2(1, 1), new Vector2(740, y - 30), new Vector2(-30, y + 30), 36, Color.white);
+        }
+        var rl = CardLabel(shopCard, "RL", new Vector2(0, 1), new Vector2(0, 1), new Vector2(45, -850), new Vector2(360, -790), 34, new Color(0.85f, 0.87f, 0.95f));
+        Loc.Bind(rl, "st_range");
+        cRange = CardLabel(shopCard, "RV", new Vector2(0, 1), new Vector2(1, 1), new Vector2(370, -850), new Vector2(-30, -790), 36, Color.white);
+
+        var box = UIKit.Rect(shopCard, "Special", new Vector2(0, 1), new Vector2(1, 1), new Vector2(35, -1075), new Vector2(-30, -885));
+        cSpecialBox = UIKit.Img(box, UIKit.Rounded, Color.white, true);
+        var inner = UIKit.Rect(box, "Inner", Vector2.zero, Vector2.one, new Vector2(5, 5), new Vector2(-5, -5));
+        UIKit.Img(inner, UIKit.Rounded, new Color(0.17f, 0.19f, 0.29f), true);
+        cSpecialHead = CardLabel(inner, "Head", new Vector2(0, 1), new Vector2(1, 1), new Vector2(25, -60), new Vector2(-20, -10), 32, Color.white);
+        Loc.Bind(cSpecialHead, "special");
+        cSpecial = CardLabel(inner, "Text", new Vector2(0, 0), new Vector2(1, 1), new Vector2(25, 10), new Vector2(-20, -62), 33, Color.white, TextAnchor.UpperLeft);
+
+        // actions: buy in the market, equip per mode in the inventory
+        cBuy = UIKit.Button(shopCard, "", Green, new Vector2(0.5f, 0f), new Vector2(0, 90), new Vector2(620, 120), () => { if (shopList.Count > 0) game.OnBuy(shopList[shopPos]); }, 44);
+        cBuyText = cBuy.GetComponentInChildren<Text>();
+        cEquipBlast = UIKit.Button(shopCard, "", Accent, new Vector2(0.5f, 0f), new Vector2(-225, 90), new Vector2(420, 120), () => { if (shopList.Count > 0) game.OnEquip(shopList[shopPos], false); }, 38);
+        cEquipBlastText = cEquipBlast.GetComponentInChildren<Text>();
+        cEquipCraft = UIKit.Button(shopCard, "", Green, new Vector2(0.5f, 0f), new Vector2(225, 90), new Vector2(420, 120), () => { if (shopList.Count > 0) game.OnEquip(shopList[shopPos], true); }, 38);
+        cEquipCraftText = cEquipCraft.GetComponentInChildren<Text>();
+
+        // pager
+        var prev = UIKit.IconButton(s, UIIcon.Left, new Color(0.22f, 0.24f, 0.38f, 0.9f), new Vector2(0.5f, 0f), new Vector2(-260, 105), new Vector2(130, 115));
+        prev.onDown = () => ShopPage(-1);
+        var next = UIKit.IconButton(s, UIIcon.Right, new Color(0.22f, 0.24f, 0.38f, 0.9f), new Vector2(0.5f, 0f), new Vector2(260, 105), new Vector2(130, 115));
+        next.onDown = () => ShopPage(1);
+        var pg = UIKit.Box(s, "Page", new Vector2(0.5f, 0f), new Vector2(0, 105), new Vector2(300, 90));
+        shopPage = UIKit.Label(pg, "", 50, Color.white);
+    }
+
+    public void ShowShop(bool inventory)
+    {
+        HideAll();
+        shop.SetActive(true);
+        shopInventory = inventory;
+        shopPos = 0;
+        BuildShopList();
+        if (inventory)
+        {
+            // open on the gun used in Blast
+            int eq = Progress.Equipped(false);
+            shopPos = Mathf.Max(0, shopList.IndexOf(eq));
+        }
+        else
+        {
+            // open on the first gun the player can still buy
+            for (int i = 0; i < shopList.Count; i++) if (!Progress.Owned(shopList[i])) { shopPos = i; break; }
+        }
+        RefreshShop();
+        StartCoroutine(UIKit.PopIn(shopCard, 0.35f));
+    }
+
+    void BuildShopList()
+    {
+        shopList.Clear();
+        for (int i = shopInventory ? 0 : 1; i < Guns.All.Length; i++)
+            if (!shopInventory || Progress.Owned(i)) shopList.Add(i);
+    }
+
+    void ShopPage(int d)
+    {
+        if (shopList.Count == 0) return;
+        shopPos = (shopPos + d + shopList.Count) % shopList.Count;
+        RefreshShop();
+        StartCoroutine(UIKit.PopIn(shopCard, 0.25f));
+    }
+
+    static string F1(float v) => v.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture);
+
+    public void RefreshShop()
+    {
+        if (shop == null || !shop.activeSelf) return;
+        BuildShopList();
+        shopPos = Mathf.Clamp(shopPos, 0, Mathf.Max(0, shopList.Count - 1));
+        shopTitle.text = Loc.T(shopInventory ? "inventory" : "market");
+        shopGold.text = Progress.Gold.ToString();
+        int pl = Progress.Level;
+        shopLevel.text = Loc.T("player_lv", pl) + "   •   " + Progress.Xp + " / " + Progress.XpNeed(pl) + " XP";
+        shopEquipped.text = Loc.T("eq_line", GunName(Progress.Equipped(false)), GunName(Progress.Equipped(true)));
+        shopPage.text = (shopPos + 1) + " / " + shopList.Count;
+        if (shopList.Count == 0) return;
+
+        int gi = shopList[shopPos];
+        var g = Guns.Get(gi);
+        string k = "g_" + g.key + "_";
+        Color col = g.fx == GunFx.Prism ? new Color(0.85f, 0.9f, 1f) : g.color;
+        cAccent.color = col;
+        cIcon.sprite = GunArt.Icon(gi);
+        cNum.text = gi == 0 ? "" : "#" + gi;
+        cName.text = Loc.T(k + "name");
+        cTag.text = Loc.T(k + "tag");
+        cTag.color = col;
+        cDesc.text = Loc.T(k + "desc");
+        cSpecial.text = Loc.T(k + "fx");
+        cSpecialBox.color = col;
+        cSpecialHead.color = col;
+
+        float[] vals = { g.width, g.damage, g.odSeconds, g.recharge };
+        float[] max = { 2f, 2f, 6f, 12f };
+        for (int i = 0; i < 4; i++)
+        {
+            cStatFill[i].anchorMax = new Vector2(Mathf.Clamp(vals[i] / max[i], 0.03f, 1f), 1f);
+            cStatFillImg[i].color = col;
+            bool none = (i >= 2 && vals[i] <= 0f);
+            cStatFill[i].gameObject.SetActive(!none);
+            cStatValue[i].text = none ? Loc.T("none") : i < 2 ? F1(vals[i]) + "x" : Loc.T("sec", F1(vals[i]));
+        }
+        cRange.text = g.fx == GunFx.Prism ? "0.5x → 2.0x (" + Loc.T("auto") + ")" : F1(g.pMin) + "x – " + F1(g.pMax) + "x";
+
+        bool owned = Progress.Owned(gi);
+        var statusBg = cStatus.transform.parent.parent.GetComponentInChildren<Image>();
+        if (owned) { cStatus.text = Loc.T("owned"); statusBg.color = new Color(0.45f, 0.9f, 0.6f); }
+        else if (pl < g.reqLevel) { cStatus.text = Loc.T("req_lv", g.reqLevel); statusBg.color = new Color(0.75f, 0.76f, 0.85f); }
+        else { cStatus.text = Loc.T("price", g.price); statusBg.color = new Color(1f, 0.8f, 0.25f); }
+
+        cBuy.gameObject.SetActive(!shopInventory);
+        cEquipBlast.gameObject.SetActive(shopInventory);
+        cEquipCraft.gameObject.SetActive(shopInventory);
+        if (!shopInventory)
+        {
+            bool canBuy = Progress.CanBuy(gi);
+            cBuy.interactable = canBuy;
+            cBuy.GetComponent<Image>().color = canBuy ? Green : owned ? new Color(0.3f, 0.6f, 0.45f, 0.95f) : Disabled;
+            cBuyText.text = owned ? Loc.T("owned") : pl < g.reqLevel ? Loc.T("locked_lv", g.reqLevel)
+                : Progress.Gold < g.price ? Loc.T("no_gold", g.price) : Loc.T("buy", g.price);
+        }
+        else
+        {
+            bool eb = Progress.Equipped(false) == gi, ec = Progress.Equipped(true) == gi;
+            cEquipBlast.GetComponent<Image>().color = eb ? Accent : Disabled;
+            cEquipCraft.GetComponent<Image>().color = ec ? Green : Disabled;
+            cEquipBlastText.text = Loc.T(eb ? "equipped_blast" : "equip_blast");
+            cEquipCraftText.text = Loc.T(ec ? "equipped_craft" : "equip_craft");
+        }
+    }
+
     // ---------------- SETTINGS ----------------
     void BuildSettings()
     {
         settings = Panel("Settings", true);
-        var card = Card(settings.transform, 1260);
+        var card = Card(settings.transform, 1560);
+        musicSlider = VolumeSlider(card, "music", -790, v => game.OnMusicVolume(v));
+        fxSlider = VolumeSlider(card, "effects", -935, v => game.OnFxVolume(v));
         Loc.Bind(CardText(card, "", 84, CardInk, -100), "settings");
         Loc.Bind(CardText(card, "", 44, new Color(0.4f, 0.4f, 0.5f), -200, 70), "language");
         for (int i = 0; i < Loc.Codes.Length; i++)
@@ -687,9 +1079,56 @@ public class UIManager : MonoBehaviour
         LButton(card, "back", Accent, new Vector2(0.5f, 0f), new Vector2(0, 120), new Vector2(560, 130), () => game.OnMenu(), 56);
     }
 
+    class SliderRefs { public RectTransform fill, knob, bar; public Text value; public System.Action<float> onChange; }
+    SliderRefs musicSlider, fxSlider;
+
+    /// <summary>A volume row: label, a draggable bar and the value in percent.</summary>
+    SliderRefs VolumeSlider(RectTransform card, string key, float y, System.Action<float> onChange)
+    {
+        var s = new SliderRefs { onChange = onChange };
+        var lab = UIKit.Box(card, "Label", new Vector2(0.5f, 1f), new Vector2(-270, y), new Vector2(240, 80));
+        var lt = UIKit.Label(lab, "", 40, CardInk, TextAnchor.MiddleLeft);
+        lt.GetComponent<Shadow>().enabled = false;
+        Loc.Bind(lt, key);
+        s.bar = UIKit.Box(card, "Bar", new Vector2(0.5f, 1f), new Vector2(45, y), new Vector2(400, 90));
+        var hit = s.bar.gameObject.AddComponent<Image>();
+        hit.color = new Color(0, 0, 0, 0); // touch area
+        var track = UIKit.Box(s.bar, "Track", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(400, 26));
+        UIKit.Img(track, UIKit.Rounded, new Color(0.2f, 0.22f, 0.4f, 0.18f), true);
+        s.fill = UIKit.Rect(track, "Fill", Vector2.zero, new Vector2(0.5f, 1f));
+        var fi = s.fill.gameObject.AddComponent<Image>();
+        fi.sprite = UIKit.Rounded; fi.type = Image.Type.Sliced; fi.color = Green; fi.raycastTarget = false;
+        s.knob = UIKit.Box(track, "Knob", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(64, 64));
+        UIKit.Img(s.knob, UIKit.Circle, new Color(0, 0, 0, 0.2f)).rectTransform.offsetMin = new Vector2(0, -6);
+        UIKit.Img(s.knob, UIKit.Circle, Color.white);
+        var val = UIKit.Box(card, "Value", new Vector2(0.5f, 1f), new Vector2(350, y), new Vector2(150, 80));
+        s.value = UIKit.Label(val, "", 40, CardInk);
+        s.value.GetComponent<Shadow>().enabled = false;
+        var drag = s.bar.gameObject.AddComponent<PointerDrag>();
+        drag.onPointer = pos =>
+        {
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(track, pos, null, out var local);
+            float v = Mathf.Clamp01(local.x / track.rect.width + 0.5f);
+            v = Mathf.Round(v * 20f) / 20f;
+            SetSlider(s, v);
+            s.onChange(v);
+        };
+        return s;
+    }
+
+    static void SetSlider(SliderRefs s, float v)
+    {
+        s.fill.anchorMax = new Vector2(Mathf.Max(0.02f, v), 1f);
+        s.knob.anchorMin = s.knob.anchorMax = new Vector2(v, 0.5f);
+        s.knob.anchoredPosition = Vector2.zero;
+        s.value.text = Mathf.RoundToInt(v * 100) + "%";
+    }
+
     public void ShowSettings(bool soundOn, bool vibOn)
     {
         settings.SetActive(true);
+        SetSlider(musicSlider, Sfx.MusicVolume);
+        SetSlider(fxSlider, Sfx.FxVolume);
         for (int i = 0; i < langButtons.Count; i++)
             langButtons[i].color = Loc.Codes[i] == Loc.Lang ? Accent : Blue;
         soundText.text = Loc.T("sound") + ": " + Loc.T(soundOn ? "on" : "off");
@@ -709,6 +1148,7 @@ public class UIManager : MonoBehaviour
         over.SetActive(false);
         if (levels != null) levels.SetActive(false);
         if (settings != null) settings.SetActive(false);
+        if (shop != null) shop.SetActive(false);
     }
 
     void Update()

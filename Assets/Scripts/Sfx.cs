@@ -7,6 +7,24 @@ public class Sfx : MonoBehaviour
     public AudioClip click, pop, perfect, blast, morph, win, lose;
     const int SR = 44100;
 
+    /// <summary>Volume settings (0..1), saved in PlayerPrefs.</summary>
+    public static float MusicVolume
+    {
+        get => PlayerPrefs.GetFloat("vol_music", 0.8f);
+        set { PlayerPrefs.SetFloat("vol_music", Mathf.Clamp01(value)); }
+    }
+
+    public static float FxVolume
+    {
+        get => PlayerPrefs.GetFloat("vol_fx", 1f);
+        set { PlayerPrefs.SetFloat("vol_fx", Mathf.Clamp01(value)); }
+    }
+
+    public void ApplyVolumes()
+    {
+        if (musicSrc != null) musicSrc.volume = 0.7f * MusicVolume;
+    }
+
     void Awake()
     {
         src = gameObject.AddComponent<AudioSource>();
@@ -57,7 +75,7 @@ public class Sfx : MonoBehaviour
         musicSrc = gameObject.AddComponent<AudioSource>();
         musicSrc.clip = MakeMusic();
         musicSrc.loop = true;
-        musicSrc.volume = 0.7f;
+        musicSrc.volume = 0.7f * MusicVolume;
         musicSrc.priority = 0;
         musicSrc.Play();
 
@@ -92,13 +110,13 @@ public class Sfx : MonoBehaviour
             return;
         }
         beamSrc.pitch = power >= 2 ? 1.25f : 1f;
-        beamSrc.volume = power >= 2 ? 0.09f : 0.06f;
+        beamSrc.volume = (power >= 2 ? 0.09f : 0.06f) * FxVolume;
         if (!beamSrc.isPlaying) beamSrc.Play();
     }
 
     public void Play(AudioClip c, float vol = 1f)
     {
-        if (c != null && src != null) src.PlayOneShot(c, vol);
+        if (c != null && src != null) src.PlayOneShot(c, vol * FxVolume);
     }
 
     // ---------------------------------------------------------------- music

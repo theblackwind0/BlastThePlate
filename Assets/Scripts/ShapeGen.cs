@@ -218,6 +218,17 @@ public class MeshBuilder
         }
     }
 
+    /// <summary>Flat triangles from a point list and counter-clockwise index triples.</summary>
+    public void Tris(IList<Vector2> pts, IList<int> idx, System.Func<Vector2, Color> col)
+    {
+        int b = v.Count;
+        foreach (var p in pts) V(P(p), Back, col(p));
+        for (int i = 0; i + 2 < idx.Count; i += 3)
+        {
+            t.Add(b + idx[i]); t.Add(b + idx[i + 2]); t.Add(b + idx[i + 1]);
+        }
+    }
+
     public void Ring(IList<Vector2> inner, IList<Vector2> outer, Color ci, Color co)
     {
         int b = v.Count, cnt = inner.Count;
