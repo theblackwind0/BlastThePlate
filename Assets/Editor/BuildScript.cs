@@ -79,6 +79,8 @@ public static class BuildScript
             locationPathName = "Builds/WindowsPreview/BlastThePlate.exe",
             target = BuildTarget.StandaloneWindows64,
             targetGroup = BuildTargetGroup.Standalone,
+            // -admin: preview the admin build (tap-to-unlock levels and guns)
+            extraScriptingDefines = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-admin") >= 0 ? new[] { "ADMIN_BUILD" } : null,
             options = BuildOptions.None
         });
         Debug.Log("BUILD RESULT: " + report.summary.result);

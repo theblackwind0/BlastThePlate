@@ -733,13 +733,30 @@ public class Game : MonoBehaviour
     static int UnlockedFor(PlayMode m) =>
         Mathf.Clamp(PlayerPrefs.GetInt(m == PlayMode.Craft ? "craft_level" : "level", 1), 1, UIManager.LevelCount);
 
-    // Admin build (ADMIN_BUILD define): every level is open in the level select screen.
+    // Admin build (ADMIN_BUILD define): levels and guns keep their normal locks, but tapping a
+    // locked level or gun unlocks it (only in this build).
 #if ADMIN_BUILD
-    public const bool AdminBuild = true;
+    public static readonly bool AdminBuild = true;
 #else
-    public const bool AdminBuild = false;
+    public static readonly bool AdminBuild = false;
 #endif
-    int LevelsOpen => AdminBuild ? UIManager.LevelCount : MaxUnlocked;
+    int LevelsOpen => MaxUnlocked;
+
+    /// <summary>A level button was tapped: open levels start; in the admin build a locked
+    /// level is unlocked (with every level before it) instead.</summary>
+    public void OnLevelButton(int n)
+    {
+        if (AdminBuild && n > MaxUnlocked)
+        {
+            sfx.Play(sfx.perfect);
+            Haptics.Pulse(20);
+            PlayerPrefs.SetInt(ProgressKey, Mathf.Clamp(n, 1, UIManager.LevelCount));
+            PlayerPrefs.Save();
+            ui.ShowLevels(mode, LevelsOpen, k => PlayerPrefs.GetInt(StarsKey(k), 0), false);
+            return;
+        }
+        OnSelectLevel(n);
+    }
 
     void ShowMenuUi() => ui.ShowMenu(UnlockedFor(PlayMode.Blast), UnlockedFor(PlayMode.Craft), best);
 
@@ -1999,7 +2016,9 @@ public class Game : MonoBehaviour
 
     public void OnBuy(int i)
     {
-        if (Progress.Buy(i)) { sfx.Play(sfx.perfect); Haptics.Pulse(30); }
+        // admin build: a locked gun (level or gold missing) is unlocked for free on tap
+        bool ok = Progress.Buy(i) || (AdminBuild && Progress.Grant(i));
+        if (ok) { sfx.Play(sfx.perfect); Haptics.Pulse(30); }
         else sfx.Play(sfx.click);
         ui.RefreshShop();
     }
@@ -2174,9 +2193,19 @@ public class Game : MonoBehaviour
         yield return new WaitForSecondsRealtime(1.5f);
         Capture(p + "_1menu.png");
         yield return null;
+        if (AdminBuild) Progress.Gold = 100; // show a locked gun with the admin hint
         OnMarket();
         yield return new WaitForSecondsRealtime(0.8f);
         Capture(p + "_2market.png");
+        if (AdminBuild)
+        {
+            OnLevels(PlayMode.Blast);
+            yield return new WaitForSecondsRealtime(0.8f);
+            OnLevelButton(23); // locked: unlocks levels up to 23
+            yield return new WaitForSecondsRealtime(0.5f);
+            Capture(p + "_2levels.png");
+            Progress.Gold = 3000;
+        }
         OnInventory();
         yield return new WaitForSecondsRealtime(0.8f);
         Capture(p + "_3inventory.png");

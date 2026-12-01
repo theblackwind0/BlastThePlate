@@ -85,6 +85,15 @@ public static class Progress
         return true;
     }
 
+    /// <summary>Gives a gun without paying (admin build only).</summary>
+    public static bool Grant(int i)
+    {
+        if (Owned(i)) return false;
+        PlayerPrefs.SetInt("gun_own_" + Guns.Get(i).key, 1);
+        PlayerPrefs.Save();
+        return true;
+    }
+
     public static int Equipped(bool craft)
     {
         int i = PlayerPrefs.GetInt(craft ? "gun_craft" : "gun_blast", 0);

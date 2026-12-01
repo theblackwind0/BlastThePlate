@@ -766,7 +766,7 @@ public class UIManager : MonoBehaviour
             int col = i % cols, row = i / cols;
             var b = UIKit.Button(l, "", Blue, new Vector2(0.5f, 1f),
                 new Vector2((col - (cols - 1) * 0.5f) * sx, -400 - row * sy), new Vector2(160, 160),
-                () => game.OnSelectLevel(page * PerPage + slot + 1), 64);
+                () => game.OnLevelButton(page * PerPage + slot + 1), 64);
             var txt = b.GetComponentInChildren<Text>();
             txt.rectTransform.offsetMin = new Vector2(0, 18); txt.rectTransform.offsetMax = new Vector2(0, 18);
             lvLabels.Add(txt);
@@ -786,6 +786,11 @@ public class UIManager : MonoBehaviour
         var pl = UIKit.Box(l, "Page", new Vector2(0.5f, 1f), new Vector2(0, py), new Vector2(320, 90));
         pageLabel = UIKit.Label(pl, "", 52, Color.white);
         LButton(l, "back", Accent, new Vector2(0.5f, 0f), new Vector2(0, 130), new Vector2(460, 120), () => game.OnMenu(), 56);
+        if (Game.AdminBuild)
+        {
+            var hint = UIKit.Box(l, "AdminHint", new Vector2(0.5f, 0f), new Vector2(0, 245), new Vector2(1000, 60));
+            Loc.Bind(UIKit.Label(hint, "", 34, new Color(1f, 0.85f, 0.3f)), "admin_level_tap");
+        }
     }
 
     Image tabBlast, tabCraft;
@@ -797,15 +802,15 @@ public class UIManager : MonoBehaviour
         RenderLevels(true);
     }
 
-    public void ShowLevels(Game.PlayMode mode, int unlocked, System.Func<int, int> starsFor)
+    public void ShowLevels(Game.PlayMode mode, int unlocked, System.Func<int, int> starsFor, bool reset = true)
     {
         HideAll();
         levels.SetActive(true);
         lvMode = mode;
         lvUnlocked = unlocked;
         lvStarsFor = starsFor;
-        page = Mathf.Clamp((unlocked - 1) / PerPage, 0, (LevelCount - 1) / PerPage); // open on the current page
-        RenderLevels(true);
+        if (reset) page = Mathf.Clamp((unlocked - 1) / PerPage, 0, (LevelCount - 1) / PerPage); // open on the current page
+        RenderLevels(reset);
     }
 
     void RenderLevels(bool animate)
@@ -823,7 +828,7 @@ public class UIManager : MonoBehaviour
             b.gameObject.SetActive(exists);
             if (!exists) continue;
             bool open = n <= lvUnlocked;
-            b.interactable = open;
+            b.interactable = open || Game.AdminBuild; // admin: tap a locked level to unlock it
             lvLabels[i].text = n.ToString();
             var bg = b.GetComponent<Image>();
             bool timed = !craftMode && n >= 3 && n % 3 == 0; // time attack levels shown in purple
@@ -943,7 +948,15 @@ public class UIManager : MonoBehaviour
         next.onDown = () => ShopPage(1);
         var pg = UIKit.Box(s, "Page", new Vector2(0.5f, 0f), new Vector2(0, 105), new Vector2(300, 90));
         shopPage = UIKit.Label(pg, "", 50, Color.white);
+        if (Game.AdminBuild)
+        {
+            var hint = UIKit.Box(s, "AdminHint", new Vector2(0.5f, 0f), new Vector2(0, 195), new Vector2(1000, 56));
+            shopAdminHint = UIKit.Label(hint, "", 32, new Color(1f, 0.85f, 0.3f));
+            Loc.Bind(shopAdminHint, "admin_gun_tap");
+        }
     }
+
+    Text shopAdminHint;
 
     public void ShowShop(bool inventory)
     {
@@ -1031,12 +1044,14 @@ public class UIManager : MonoBehaviour
         else { cStatus.text = Loc.T("price", g.price); statusBg.color = new Color(1f, 0.8f, 0.25f); }
 
         cBuy.gameObject.SetActive(!shopInventory);
+        if (shopAdminHint != null) shopAdminHint.gameObject.SetActive(false);
         cEquipBlast.gameObject.SetActive(shopInventory);
         cEquipCraft.gameObject.SetActive(shopInventory);
         if (!shopInventory)
         {
             bool canBuy = Progress.CanBuy(gi);
-            cBuy.interactable = canBuy;
+            cBuy.interactable = canBuy || (Game.AdminBuild && !owned);
+            if (shopAdminHint != null) shopAdminHint.gameObject.SetActive(!owned && !canBuy);
             cBuy.GetComponent<Image>().color = canBuy ? Green : owned ? new Color(0.3f, 0.6f, 0.45f, 0.95f) : Disabled;
             cBuyText.text = owned ? Loc.T("owned") : pl < g.reqLevel ? Loc.T("locked_lv", g.reqLevel)
                 : Progress.Gold < g.price ? Loc.T("no_gold", g.price) : Loc.T("buy", g.price);

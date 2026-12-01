@@ -303,6 +303,14 @@ public static class Loc
             "price", "{0} ذهب", "locked_lv", "مقفل • المستوى {0}", "no_gold", "ذهب غير كاف ({0})", "buy", "شراء • {0}",
             "equip_blast", "جهز للتفجير", "equip_craft", "جهز للصياغة", "equipped_blast", "✓ تفجير", "equipped_craft", "✓ صياغة");
 
+        // ---- admin build only ----
+        More("tr", "admin_level_tap", "ADMIN: Kilitli seviyeye dokun, açılsın", "admin_gun_tap", "ADMIN: Kilitli silah için butona dokun, ücretsiz açılsın");
+        More("en", "admin_level_tap", "ADMIN: tap a locked level to unlock it", "admin_gun_tap", "ADMIN: tap the button to unlock this gun for free");
+        More("ru", "admin_level_tap", "ADMIN: нажми на закрытый уровень, чтобы открыть", "admin_gun_tap", "ADMIN: нажми кнопку, чтобы открыть пушку бесплатно");
+        More("zh", "admin_level_tap", "管理员：点击锁定的关卡即可解锁", "admin_gun_tap", "管理员：点击按钮免费解锁此枪");
+        More("hi", "admin_level_tap", "एडमिन: बंद स्तर को छुएँ, वह खुल जाएगा", "admin_gun_tap", "एडमिन: बटन छुएँ, बंदूक मुफ़्त में खुल जाएगी");
+        More("ar", "admin_level_tap", "المشرف: المس المستوى المقفل لفتحه", "admin_gun_tap", "المشرف: المس الزر لفتح هذا المسدس مجانا");
+
         // ---- beam guns: name, tagline, description, special effect ----
         More("tr",
             "g_standard_name", "Standart", "g_standard_tag", "Klasik ışın", "g_standard_desc", "Dengeli, güvenilir başlangıç tabancası.\nHer işe yarar.", "g_standard_fx", "Özel etki yok. Tüm güç kademelerini\nkullanır.",
