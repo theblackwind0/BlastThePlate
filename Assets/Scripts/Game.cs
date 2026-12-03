@@ -246,7 +246,7 @@ public class Game : MonoBehaviour
         plateTop = plateBottom + 4.4f;
         moldY = (plateTop + plateBottom) * 0.5f;
         float hudY = ScreenToPlane(new Vector2(Screen.width * 0.5f, Screen.height * (1f - ui.TopBarFraction())), GunZ).y;
-        gunPos = new Vector2(0, Mathf.Lerp(plateTop, hudY, 0.45f));
+        gunPos = new Vector2(0, Mathf.Lerp(plateTop, hudY, 0.55f));
         float gunLeft = ScreenToPlane(new Vector2(0, Screen.height * 0.5f), GunZ).x;
         float gunBottom = ScreenToPlane(new Vector2(Screen.width * 0.5f, Screen.height * ui.BottomBarFraction()), GunZ).y;
         gunMin = new Vector2(gunLeft + 0.6f, gunBottom + 0.7f);
@@ -2484,12 +2484,16 @@ public class Game : MonoBehaviour
 
     MeshObj character, charShadow;
     float charHp, charMaxHp = 200f; // pilot health; a fighter beam takes 25 (twin: 35)
-    float charFlash, charFace = 1f;
-    Vector2 charPos;
-    const float CharSize = 2.6f; // the pilot towers over the gun it operates
-    // Kenney's astronaut fills the quad from its feet (bottom edge) up to its helmet top at
-    // +0.26; the figure's middle sits this far below the quad centre (local units)
-    const float CharMidY = -0.12f, CharTopY = 0.26f;
+    float charFlash;
+    Vector2 charPos;                 // the helmet's centre (fighters aim here)
+    const float CharSize = 2.35f;
+    // Kenney's astronaut fills the quad from its feet (bottom edge) up to its helmet top; the
+    // helmet is a circle at this height and radius, the figure's middle sits at CharMidY
+    // (all in the quad's local units)
+    const float CharMidY = -0.12f, CharHelmetY = -0.047f, CharHelmetR = 0.305f;
+    // the pilot stands at the back of the gun (opposite the barrel) and the top of its helmet
+    // tucks this far (world units) under the gun base, so the gun is always in front of it
+    const float CharTuck = 0.32f;
 
     void SetupCharacterForLevel()
     {
@@ -2514,22 +2518,22 @@ public class Game : MonoBehaviour
         ui.SetCharHp(charHp, charMaxHp, FightersFor(level) > 0 && !Craft, Cosmetics.CharEquipped);
     }
 
-    /// <summary>The pilot rides behind the gun (on the opposite side of the barrel), upright and
-    /// facing the camera, with a little bob.</summary>
-    MeshObj charParts;                  // arms, hands, pupils, eyelids (rebuilt every frame)
-    readonly MeshBuilder charMb = new MeshBuilder();
+    MeshObj charParts, charArms;        // eyes + health bar, and the arms (rebuilt every frame)
+    readonly MeshBuilder charMb = new MeshBuilder(), charArmsMb = new MeshBuilder();
     float blinkT = 3f, blinkLeft;
     Vector2 lookDir = Vector2.up;
 
-    /// <summary>The alien pilot: stands just behind and beside the gun, turns and leans with it,
-    /// holds it with both hands, follows the shot with its eyes and blinks now and then.</summary>
+    /// <summary>The alien pilot: locked behind the gun (at its back, the gun in front of it), it
+    /// moves and turns together with the gun, holds the gun's back handles with both hands,
+    /// follows the shot with its eyes and blinks now and then.</summary>
     void PlaceCharacter(float dt)
     {
         if (character == null) return;
         bool show = state == GameState.Playing || state == GameState.Paused;
         character.go.SetActive(show); charShadow.go.SetActive(show);
         if (charParts == null) charParts = new MeshObj("AlienParts", mat, 35);
-        charParts.go.SetActive(show);
+        if (charArms == null) charArms = new MeshObj("AlienArms", mat, 32); // drawn before the pilot: behind its body
+        charParts.go.SetActive(show); charArms.go.SetActive(show);
         bool shieldOn = show && charInvuln > 0f && !Craft;
         if (shieldOn && charShield == null) charShield = SpriteObj("PilotShield", BotArt.Shield, 34);
         if (charShield != null && charShield.go.activeSelf != shieldOn) charShield.go.SetActive(shieldOn);
@@ -2537,25 +2541,27 @@ public class Game : MonoBehaviour
         float step = Mathf.Max(dt, 0.016f);
         float t = Time.time;
         Vector2 dir = new Vector2(Mathf.Cos(gunAngle * Mathf.Deg2Rad), Mathf.Sin(gunAngle * Mathf.Deg2Rad));
-        if (Mathf.Abs(dir.x) > 0.25f) charFace = Mathf.Sign(dir.x);
+        Vector2 gunSide = new Vector2(dir.y, -dir.x); // the gun's right
 
-        // position: behind the gun on the side away from the barrel, a little higher so the head
-        // clears the gun; the pilot is pushed back a touch while firing (recoil)
-        Vector2 target = gunPos + new Vector2(-charFace * 0.5f, 0.85f - CharMidY * CharSize) - dir * 0.3f;
-        charPos = Vector2.Lerp(charPos == Vector2.zero ? target : charPos, target, Mathf.Clamp01(step * 10f));
+        // position: locked to the gun. The pilot stands at the back of the gun, on its axis and
+        // turned the same way as the barrel, so it moves and turns together with the gun (and
+        // its recoil); the gun base covers the top of the helmet
         charKnock = Vector2.Lerp(charKnock, Vector2.zero, Mathf.Clamp01(step * 8f));
-        Vector2 fireKick = wasFiring ? -dir * (0.05f + recoil * 0.6f) : Vector2.zero;
-
-        // lean into the aim, gentle idle sway and breathing
-        float lean = Mathf.Clamp(Mathf.DeltaAngle(90f, gunAngle), -70f, 70f) * 0.42f;
-        float bob = Mathf.Sin(t * 4f) * 0.04f;
-        float breathe = 1f + Mathf.Sin(t * 3f) * 0.025f;
-        Vector2 p = charPos + charKnock + fireKick;
-        character.tr.position = new Vector3(p.x, p.y + bob, GunZ + 0.45f);
-        character.tr.rotation = Quaternion.Euler(Tilt, 0, lean + Mathf.Sin(t * 2.3f) * 2f + charKnock.x * -25f);
-        character.tr.localScale = new Vector3(CharSize * charFace * (2f - breathe), CharSize * breathe, 1f);
-        charShadow.tr.position = new Vector3(p.x, p.y - CharSize * 0.48f, GunZ + 0.5f);
-        charShadow.tr.localScale = new Vector3(1.5f - bob, 0.45f, 1f);
+        Vector2 pivot = (Vector2)gunHead.tr.position + charKnock;
+        float baseR = 0.5f * GunScale;
+        float helmetBack = baseR + CharHelmetR * CharSize - CharTuck; // gun pivot -> helmet centre
+        charPos = pivot - dir * helmetBack;
+        Vector2 p = charPos - dir * (CharHelmetY * CharSize); // the quad's centre
+        // the quad faces the camera (Tilt), so its on-screen "up" must follow the gun's
+        // on-screen direction, which the camera tilt squashes vertically
+        float rotZ = Mathf.Atan2(dir.y * TiltCos, dir.x) * Mathf.Rad2Deg - 90f;
+        float breathe = 1f + Mathf.Sin(t * 3f) * 0.02f;
+        character.tr.position = new Vector3(p.x, p.y, GunZ + 0.6f);
+        character.tr.rotation = Quaternion.Euler(Tilt, 0, rotZ + Mathf.Sin(t * 2.3f) * 1.5f + charKnock.x * -20f);
+        character.tr.localScale = new Vector3(CharSize * (2f - breathe), CharSize * breathe, 1f);
+        Vector2 feet = character.tr.TransformPoint(new Vector3(0f, -0.5f, 0f));
+        charShadow.tr.position = new Vector3(feet.x, feet.y - 0.05f, GunZ + 0.7f);
+        charShadow.tr.localScale = new Vector3(1.2f, 0.36f, 1f);
         charFlash = Mathf.Max(0f, charFlash - step);
         character.mr.sharedMaterial.color = charFlash > 0f && Mathf.Repeat(t * 14f, 1f) < 0.5f ? new Color(1f, 0.45f, 0.45f, 0.55f) : Color.white;
         if (shieldOn)
@@ -2563,8 +2569,9 @@ public class Game : MonoBehaviour
             // Kenney's shield dome over the pilot during the short safety window after a hit;
             // it blinks out in the last moments
             float fadeOut = charInvuln < 0.35f ? (Mathf.Repeat(t * 16f, 1f) < 0.5f ? 0.25f : 0.8f) : 0.8f;
-            charShield.tr.position = new Vector3(p.x, p.y + CharMidY * CharSize + 0.1f + bob, GunZ + 0.2f);
-            charShield.tr.rotation = Quaternion.Euler(Tilt, 0, 0);
+            Vector2 mid = character.tr.TransformPoint(new Vector3(0f, CharMidY, 0f));
+            charShield.tr.position = new Vector3(mid.x, mid.y, GunZ + 0.2f);
+            charShield.tr.rotation = Quaternion.Euler(Tilt, 0, rotZ);
             float pulse = 1f + 0.03f * Mathf.Sin(t * 9f);
             charShield.tr.localScale = new Vector3(CharSize * 0.9f * pulse, CharSize * 0.92f * pulse, 1f);
             BotArt.Tint(charShield.mesh, new Color(0.65f, 0.9f, 1f, fadeOut));
@@ -2572,43 +2579,44 @@ public class Game : MonoBehaviour
 
         int ci = Cosmetics.CharEquipped, oi = Cosmetics.OutfitEquipped;
         int style = oi > 0 && oi < Cosmetics.Outfits.Length ? Cosmetics.Outfits[oi].style : 0;
-        var mb = charMb;
-        mb.Clear();
 
-        // ---- arms: Kenney-style stubby arms with the same dark outline as the art, from the
-        // shoulders to two grips at the back of the gun (the pilot never wraps around the barrel)
+        // ---- arms: Kenney-style stubby arms with the art's dark outline. They come out from
+        // under the helmet and hold two handles at the back of the gun base. The arms mesh is
+        // drawn before the pilot (so the body and helmet cover the upper arms) and sits behind
+        // the gun (so the gun covers the hands): only the forearms show between the two
         Color sleeve = GunArt.ArmColor(ci, oi), hand = GunArt.HandColor(ci, oi), outline = GunArt.PilotOutline;
-        float armW = 0.034f * CharSize, lineW = 0.018f * CharSize;
-        Vector3 rearGrip = gunHead.tr.TransformPoint(new Vector3(-0.3f, -0.56f, 0f));
-        Vector3 frontGrip = gunHead.tr.TransformPoint(new Vector3(0.3f, -0.56f, 0f));
-        // the parts mesh sits behind the gun (between the gun and the pilot); z below is relative
-        const float partsZ = GunZ + 0.3f;
-        mb.z = 0f;
-        Vector2 leftSh = character.tr.TransformPoint(new Vector3(-GunArt.ShoulderX, GunArt.ShoulderY, 0f));
-        Vector2 rightSh = character.tr.TransformPoint(new Vector3(GunArt.ShoulderX, GunArt.ShoulderY, 0f));
-        // each shoulder takes the handle on its own side, so the arms never cross
-        Vector2 gL = rearGrip, gR = frontGrip;
-        if ((leftSh - gL).sqrMagnitude > (leftSh - gR).sqrMagnitude) { var tmp = gL; gL = gR; gR = tmp; }
+        float armW = 0.036f * CharSize, lineW = 0.019f * CharSize;
+        const float partsZ = GunZ + 0.3f; // behind the gun's front, in front of the pilot
+        var am = charArmsMb;
+        am.Clear();
+        am.z = 0f;
         for (int pass = 0; pass < 2; pass++) // outlines of both arms first, then the fills over them
         for (int a = 0; a < 2; a++)
         {
-            Vector2 s0 = a == 0 ? leftSh : rightSh, h = a == 0 ? gL : gR;
+            float sgn = a == 0 ? -1f : 1f;
+            Vector2 s0 = character.tr.TransformPoint(new Vector3(sgn * GunArt.ShoulderX, GunArt.ShoulderY, 0f));
+            Vector2 h = pivot + gunSide * (sgn * baseR * 1.2f) - dir * (baseR * 0.22f);
             Vector2 d = h - s0; float len = Mathf.Max(0.05f, d.magnitude); d /= len;
             Vector2 perp = new Vector2(-d.y, d.x);
-            float bend = (perp.y < 0 ? 1f : -1f) * Mathf.Min(0.22f, len * 0.16f); // elbows bend down and out
+            float bend = (Vector2.Dot(perp, gunSide * sgn) > 0f ? 1f : -1f) * Mathf.Min(0.16f, len * 0.12f); // elbows out
             if (pass == 0)
             {
-                Ribbon(mb, s0, d, perp, len, 10, q => Mathf.Sin(q * Mathf.PI) * bend, q => armW + lineW, q => outline);
-                mb.Circle(h, armW * 1.2f + lineW, 16, outline, outline);
+                Ribbon(am, s0, d, perp, len, 10, q => Mathf.Sin(q * Mathf.PI) * bend, q => armW + lineW, q => outline);
+                am.Circle(h, armW * 1.25f + lineW, 16, outline, outline);
             }
             else
             {
-                Color fill = a == 0 ? Color.Lerp(sleeve, Color.black, 0.12f) : sleeve;
-                Ribbon(mb, s0, d, perp, len, 10, q => Mathf.Sin(q * Mathf.PI) * bend, q => armW, q => fill);
-                mb.Circle(s0, armW, 12, fill, fill); // the shoulder joint blends into the body
-                mb.Circle(h, armW * 1.2f, 16, Color.Lerp(hand, Color.white, 0.12f), hand);
+                Color fill = a == 0 ? Color.Lerp(sleeve, Color.black, 0.1f) : sleeve;
+                Ribbon(am, s0, d, perp, len, 10, q => Mathf.Sin(q * Mathf.PI) * bend, q => armW, q => fill);
+                am.Circle(h, armW * 1.25f, 16, Color.Lerp(hand, Color.white, 0.12f), hand);
             }
         }
+        am.Apply(charArms.mesh);
+        charArms.tr.position = new Vector3(0f, 0f, partsZ);
+
+        var mb = charMb;
+        mb.Clear();
+        mb.z = 0f;
 
         // ---- eyes: Kenney's dark round eyes with a soft highlight; they turn toward the shot
         // (or the falling piece) and blink now and then
@@ -2618,7 +2626,7 @@ public class Game : MonoBehaviour
         blinkLeft = Mathf.Max(0f, blinkLeft - step);
         float rWorld = 0.039f * CharSize * (wasFiring ? 0.92f : 1f);
         Vector2 upW = ((Vector2)character.tr.up).normalized;
-        Vector2 sideW = new Vector2(upW.y, -upW.x) * charFace; // the art's +x in the world
+        Vector2 sideW = new Vector2(upW.y, -upW.x); // the art's +x in the world
         Color eyeCol = GunArt.PilotOutline, shine = new Color(0.4f, 0.4f, 0.45f);
         for (int k = 0; k < 2; k++)
         {
@@ -2640,13 +2648,9 @@ public class Game : MonoBehaviour
             mb.Circle(c, rWorld, 18, eyeCol, eyeCol);
             mb.Circle(c + sideW * rWorld * 0.36f + upW * rWorld * 0.22f, rWorld * 0.42f, 12, shine, shine);
         }
-        // health bar over the pilot's head (and its hat) on levels with fighter bots
+        // health bar under the pilot's feet on levels with fighter bots (the gun is above its head)
         if (!Craft && FightersFor(level) > 0)
-        {
-            bool hat = style == 5 || style == 8 || style == 9 || style == 10 || style == 11;
-            Vector2 head = character.tr.TransformPoint(new Vector3(0f, hat ? 0.64f : CharTopY + 0.1f, 0f));
-            HpBar(mb, new Vector2(p.x, head.y + 0.08f), 1.3f, charHp / Mathf.Max(1f, charMaxHp), -1.25f);
-        }
+            HpBar(mb, feet + new Vector2(0f, -0.2f), 1.2f, charHp / Mathf.Max(1f, charMaxHp), -1.25f);
         mb.Apply(charParts.mesh);
         charParts.tr.position = new Vector3(0f, 0f, partsZ);
     }
