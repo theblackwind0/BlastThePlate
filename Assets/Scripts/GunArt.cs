@@ -235,251 +235,327 @@ public static class GunArt
         return s;
     }
 
-    // ------------------------------------------------------------------ alien characters
+    // ------------------------------------------------------------------ the pilot
+
+    // The pilot is Kenney's green astronaut alien ("New Platformer Pack", CC0), front pose,
+    // 256 px. pilot_full is the art as drawn (market icons); pilot_live has no arms and eyes,
+    // because the game draws arms reaching to the gun and eyes that follow the shot. Colour
+    // skins recolour the alien's skin, outfits recolour its suit below the helmet and add
+    // accessories in the same outlined style.
+    const int PS = 256;
+    /// <summary>One base image and, per pixel, the HSV of the alien's skin (s < 0: not skin).</summary>
+    class PilotBase { public Color32[] px; public float[] h, s, v; }
+    static PilotBase pilotFull, pilotLive;
+    static readonly Color SkinRef = new Color32(93, 212, 170, 255);
+    public static readonly Color PilotOutline = new Color32(53, 53, 65, 255);
+
+    // eyes and shoulders in the pilot quad's local space (-0.5..0.5, y up)
+    public const float PilotEyeX = 0.0742f, PilotEyeY = -0.131f, PilotEyeR = 0.043f;
+    public const float ShoulderX = 0.125f, ShoulderY = -0.30f;
 
     static readonly Dictionary<int, Sprite> alienIcons = new Dictionary<int, Sprite>();
+    static readonly Dictionary<int, Texture2D> alienTex = new Dictionary<int, Texture2D>();
 
-    /// <summary>Is a point (in a unit frame, head centre at 0,0.1) part of the alien, and which colour.</summary>
-    public static Color? AlienColor(int i, Vector2 p, int outfit = 0)
+    static PilotBase LoadBase(string name)
     {
-        var c = Cosmetics.Chars[i];
-        float hx = c.style == 1 ? 0.62f : 0.52f, hy = 0.44f;
-        Vector2 h = new Vector2(p.x / hx, (p.y - 0.1f) / hy);
-        bool inHead = h.magnitude < 1f;
-        // outfit pieces worn on top (hats, eye patch, clothes) come first...
-        var front = OutfitFront(outfit, p, inHead, c.style == 2);
-        if (front.HasValue) return front;
-        var body0 = AlienBase(c, p, h, outfit);
-        if (body0.HasValue) return body0;
-        // ...and capes or backpacks show only around the figure
-        return OutfitBack(outfit, p);
+        var b = new PilotBase { px = Resources.Load<Texture2D>("Pilot/" + name).GetPixels32() };
+        int n = b.px.Length;
+        b.h = new float[n]; b.s = new float[n]; b.v = new float[n];
+        Color.RGBToHSV(SkinRef, out float rh, out _, out _);
+        for (int i = 0; i < n; i++)
+        {
+            Color c = b.px[i];
+            Color.RGBToHSV(c, out float h, out float s, out float v);
+            bool skin = c.a > 0.5f && s > 0.18f && v > 0.2f && Mathf.Abs(h - rh) < 0.07f;
+            b.h[i] = h; b.s[i] = skin ? s : -1f; b.v[i] = v;
+        }
+        return b;
     }
 
-    static bool InTorso(Vector2 p) => new Vector2(p.x / 0.3f, (p.y + 0.5f) / 0.26f).magnitude < 1f;
-    static bool InArm(Vector2 p) => !liveParts && new Vector2((Mathf.Abs(p.x) - 0.34f) / 0.08f, (p.y + 0.5f) / 0.13f).magnitude < 1f;
-
-    // While painting the in-game texture, arms and pupils are left out: the game draws them as
-    // moving parts (hands on the gun, eyes following the shot).
-    static bool liveParts;
-
-    /// <summary>Clothes and accessories drawn over the alien.</summary>
-    static Color? OutfitFront(int o, Vector2 p, bool inHead, bool octopus)
+    static void LoadPilot()
     {
-        if (o <= 0) return null;
-        var d = Cosmetics.Outfits[o];
-        Color m = d.main, t = d.trim, shade = Color.Lerp(d.main, Color.black, 0.18f);
-        bool torso = InTorso(p), arm = InArm(p);
-        switch (d.style)
+        if (pilotFull != null) return;
+        pilotFull = LoadBase("pilot_full");
+        pilotLive = LoadBase("pilot_live");
+    }
+
+    /// <summary>Recolours one skin pixel to a target colour, keeping its shading.</summary>
+    static Color Recolor(PilotBase b, int i, Color target)
+    {
+        Color.RGBToHSV(SkinRef, out float rh, out float rs, out float rv);
+        Color.RGBToHSV(target, out float th, out float ts, out float tv);
+        float h = Mathf.Repeat(th + (b.h[i] - rh), 1f);
+        float s = Mathf.Clamp01(b.s[i] * ts / Mathf.Max(0.01f, rs));
+        float v = Mathf.Clamp01(b.v[i] * tv / Mathf.Max(0.01f, rv));
+        return Color.HSVToRGB(h, s, v);
+    }
+
+    static Vector2 Local(int i) => new Vector2((i % PS + 0.5f) / PS - 0.5f, (i / PS + 0.5f) / PS - 0.5f);
+    static bool InHelmet(Vector2 q) => q.magnitude < 0.305f;            // helmet circle with its rim
+    static bool InFace(Vector2 q) => q.magnitude < 0.25f;               // seen through the glass
+    static bool Suit(Vector2 q) => !InHelmet(q) && q.y < -0.2f;         // torso, arms and legs
+    static bool Legs(Vector2 q) => q.y < -0.39f;
+    static bool Boots(Vector2 q) => q.y < -0.45f;
+
+    /// <summary>Colour of the suit an outfit puts on (null: the alien's own skin).</summary>
+    static Color? SuitColor(int style, Vector2 q)
+    {
+        switch (style)
         {
-            case 1: // astronaut suit
-                if (torso) return Mathf.Abs(p.y + 0.58f) < 0.035f ? t : (p - new Vector2(0.11f, -0.42f)).magnitude < 0.05f ? new Color(0.2f, 0.5f, 1f) : (p.x < -0.1f ? Color.Lerp(m, shade, 0.5f) : m);
-                if (arm) return m;
+            case 1: return Mathf.Abs(q.y + 0.375f) < 0.014f ? new Color(1f, 0.55f, 0.15f) : new Color(0.94f, 0.96f, 0.98f);   // astronaut, orange belt
+            case 2: return Boots(q) ? new Color(0.9f, 0.16f, 0.2f) : new Color(0.16f, 0.35f, 0.86f);                             // super hero
+            case 3: return Mathf.Abs(q.y + 0.375f) < 0.013f ? new Color(0.86f, 0.16f, 0.2f) : new Color(0.17f, 0.17f, 0.22f);  // ninja, red belt
+            case 4: return Legs(q) ? new Color(0.35f, 0.24f, 0.16f) : (Mathf.Repeat(q.y * 42f, 1f) < 0.5f ? new Color(0.95f, 0.95f, 0.95f) : new Color(0.82f, 0.13f, 0.17f)); // pirate stripes
+            case 5: return Legs(q) ? new Color(0.25f, 0.42f, 0.75f) : (Mathf.Abs(q.x) < 0.03f ? new Color(0.96f, 0.94f, 0.86f) : new Color(0.55f, 0.33f, 0.16f)); // cowboy vest, jeans
+            case 6: return Legs(q) ? new Color(0.45f, 0.47f, 0.55f) : new Color(0.97f, 0.97f, 0.99f);                           // lab coat
+            case 7: return Mathf.Abs(q.x) < 0.045f - (q.y + 0.27f) * 0.3f && !Legs(q) ? new Color(0.97f, 0.97f, 1f) : new Color(0.13f, 0.13f, 0.18f); // tuxedo
+            case 8: return q.y > -0.29f ? new Color(0.6f, 0.45f, 0.3f) : new Color(0.5f, 0.32f, 0.17f);                          // viking fur collar, leather
+        }
+        return null;
+    }
+
+    /// <summary>Outlined accessories in front of the alien (hats, horns, crown, goggles...).</summary>
+    static Color? FrontAcc(int style, Vector2 q)
+    {
+        switch (style)
+        {
+            case 2: // superhero emblem on the chest
+                if (Mathf.Abs(q.x) + Mathf.Abs(q.y + 0.33f) < 0.035f) return new Color(1f, 0.85f, 0.2f);
                 break;
-            case 2: // super hero: mask band behind the eyes, suit with an emblem
-                if (inHead && Mathf.Abs(p.y - 0.12f) < 0.09f && !IsEye(p, octopus)) return t;
-                if (torso) { Vector2 q = p - new Vector2(0, -0.47f); return Mathf.Abs(q.x) + Mathf.Abs(q.y) < 0.09f ? new Color(1f, 0.85f, 0.2f) : m; }
-                if (arm) return m;
-                break;
-            case 3: // ninja: headband with tails, black suit, red belt
-                if (inHead && Mathf.Abs(p.y - 0.34f) < 0.05f) return t;
-                if (p.x > 0.45f && p.x < 0.72f && Mathf.Abs(p.y - 0.34f - (p.x - 0.45f) * -0.6f) < 0.035f) return t;
-                if (torso) return Mathf.Abs(p.y + 0.55f) < 0.035f ? t : m;
-                if (arm) return m;
-                break;
-            case 4: // pirate: bandana, eye patch, striped shirt
-                if (inHead && p.y > 0.36f) return t;
-                if ((p - new Vector2(0.58f, 0.42f)).magnitude < 0.06f) return t;
-                if ((p - new Vector2(-0.2f, 0.12f)).magnitude < 0.15f) return new Color(0.08f, 0.07f, 0.1f);
-                if (inHead && Mathf.Abs(p.y - 0.12f - p.x * 0.55f) < 0.02f) return new Color(0.08f, 0.07f, 0.1f);
-                if (torso) return Mathf.Sin(p.y * 70f) > 0f ? t : m;
-                if (arm) return m;
-                break;
-            case 5: // cowboy: hat and vest
-                if (new Vector2(p.x / 0.78f, (p.y - 0.5f) / 0.075f).magnitude < 1f) return Color.Lerp(m, t, 0.4f);
-                if (Mathf.Abs(p.x) < 0.33f && p.y > 0.5f && p.y < 0.82f) return Mathf.Abs(p.y - 0.58f) < 0.035f ? new Color(0.95f, 0.8f, 0.3f) : (p.x < -0.12f ? Color.Lerp(m, Color.black, 0.15f) : m);
-                if (torso) return Mathf.Abs(p.x) < 0.09f ? new Color(0.95f, 0.93f, 0.85f) : m;
-                break;
-            case 6: // scientist: lab coat and goggles on the forehead
-                foreach (float sx in new[] { -0.17f, 0.17f })
-                {
-                    float r = (p - new Vector2(sx, 0.38f)).magnitude;
-                    if (r < 0.11f) return r < 0.075f ? new Color(0.7f, 0.95f, 1f, 0.95f) : t;
-                }
-                if (inHead && Mathf.Abs(p.y - 0.38f) < 0.025f) return Color.Lerp(t, Color.black, 0.4f);
-                if (torso) return Mathf.Abs(Mathf.Abs(p.x) - (0.02f + (p.y + 0.26f) * -0.35f)) < 0.025f && p.y > -0.55f ? Color.Lerp(m, Color.gray, 0.5f) : m;
-                if (arm) return m;
-                break;
-            case 7: // tuxedo with a bow tie
+            case 3: // ninja headband across the helmet, tails flying to the side
             {
-                Vector2 q = p - new Vector2(0, -0.29f);
-                if (Mathf.Abs(q.y) < 0.05f + Mathf.Abs(q.x) * 0.6f && Mathf.Abs(q.x) < 0.11f) return t;
-                if (torso) return Mathf.Abs(p.x) < 0.1f - (p.y + 0.27f) * -0.35f ? new Color(0.97f, 0.97f, 1f) : m;
-                if (arm) return m;
+                if (Mathf.Abs(q.y - 0.07f) < 0.03f && q.magnitude < 0.315f) return new Color(0.86f, 0.16f, 0.2f);
+                for (int t = 0; t < 2; t++)
+                {
+                    Vector2 a = new Vector2(0.29f, 0.07f), b = new Vector2(0.45f, t == 0 ? 0.13f : -0.01f);
+                    if (Seg(q, a, b) < 0.022f) return new Color(0.78f, 0.12f, 0.16f);
+                }
                 break;
             }
-            case 10: // flame hair
-                if (p.y > 0.42f && p.y < 0.98f && Mathf.Abs(p.x) < 0.3f * (0.98f - p.y) / 0.56f * (0.7f + 0.3f * Mathf.Sin(p.x * 30f)))
-                    return Color.Lerp(t, m, (p.y - 0.42f) * 1.8f);
+            case 4: // pirate bandana over the helmet top, with a knot; patch over the left eye
+            {
+                if (q.magnitude < 0.33f && q.y > 0.19f) return Mathf.Repeat((q.x + q.y) * 18f, 1f) < 0.18f ? new Color(1f, 0.95f, 0.95f) : new Color(0.82f, 0.13f, 0.17f);
+                if ((q - new Vector2(0.3f, 0.21f)).magnitude < 0.04f) return new Color(0.7f, 0.1f, 0.14f);
+                if (Seg(q, new Vector2(0.3f, 0.21f), new Vector2(0.42f, 0.12f)) < 0.02f) return new Color(0.78f, 0.12f, 0.16f);
+                if ((q - new Vector2(-PilotEyeX, PilotEyeY)).magnitude < 0.054f) return new Color(0.1f, 0.09f, 0.12f);
+                if (InFace(q) && Mathf.Abs(q.y - (PilotEyeY + 0.03f) - (q.x + PilotEyeX) * 0.45f) < 0.008f && q.x > -0.2f && q.x < 0.2f) return new Color(0.1f, 0.09f, 0.12f);
                 break;
-            case 11: // crown with a jewel
-                if (p.y > 0.46f && p.y < 0.8f && Mathf.Abs(p.x) < 0.34f && (p.y < 0.58f || Mathf.Repeat((p.x + 0.34f) / 0.17f, 1f) < 0.5f - (p.y - 0.58f) * 2.2f))
-                    return (p - new Vector2(0, 0.52f)).magnitude < 0.045f ? t : (p.x < -0.1f ? Color.Lerp(m, Color.white, 0.25f) : m);
+            }
+            case 5: // cowboy hat on the helmet
+                if (new Vector2(q.x / 0.37f, (q.y - 0.245f) / 0.048f).magnitude < 1f) return new Color(0.5f, 0.3f, 0.13f);
+                if (Mathf.Abs(q.x) < 0.16f - Mathf.Max(0f, q.y - 0.36f) * 0.8f && q.y > 0.245f && q.y < 0.41f)
+                    return Mathf.Abs(q.y - 0.28f) < 0.016f ? new Color(0.95f, 0.78f, 0.3f) : (q.x < -0.06f ? new Color(0.5f, 0.3f, 0.13f) : new Color(0.6f, 0.38f, 0.17f));
                 break;
-            case 8: // viking: helmet with horns, fur collar
-                if (inHead && p.y > 0.3f) return Mathf.Abs(p.y - 0.33f) < 0.03f ? Color.Lerp(m, Color.black, 0.3f) : (p.x < -0.15f ? Color.Lerp(m, Color.white, 0.25f) : m);
+            case 6: // goggles on the helmet top
+                foreach (float sx in new[] { -0.1f, 0.1f })
+                {
+                    float r = (q - new Vector2(sx, 0.2f)).magnitude;
+                    if (r < 0.068f) return r < 0.046f ? ((q - new Vector2(sx - 0.018f, 0.218f)).magnitude < 0.014f ? Color.white : new Color(0.65f, 0.92f, 1f)) : new Color(0.3f, 0.75f, 0.95f);
+                }
+                if (Mathf.Abs(q.y - 0.2f) < 0.016f && q.magnitude < 0.3f) return new Color(0.25f, 0.35f, 0.45f);
+                break;
+            case 7: // tuxedo bow tie
+            {
+                Vector2 b = q - new Vector2(0f, -0.285f);
+                if (Mathf.Abs(b.x) < 0.055f && Mathf.Abs(b.y) < 0.012f + Mathf.Abs(b.x) * 0.45f) return new Color(0.86f, 0.12f, 0.2f);
+                break;
+            }
+            case 8: // viking: horned cap over the helmet top
+            {
+                if (q.magnitude < 0.32f && q.y > 0.13f) return Mathf.Abs(q.y - 0.15f) < 0.02f ? new Color(0.45f, 0.46f, 0.52f) : (q.x < -0.08f ? new Color(0.72f, 0.74f, 0.8f) : new Color(0.62f, 0.64f, 0.7f));
                 foreach (float sx in new[] { -1f, 1f })
                 {
-                    float u = Mathf.InverseLerp(0.42f, 0.86f, p.y);
-                    if (u > 0f && u < 1f && Mathf.Abs(p.x * sx - (0.42f + u * 0.24f + u * u * 0.05f)) < 0.07f * (1f - u)) return t;
+                    float u = Mathf.InverseLerp(0.17f, 0.44f, q.y);
+                    if (u > 0f && u < 1f && Mathf.Abs(q.x * sx - (0.26f + u * 0.15f + u * u * 0.04f)) < 0.05f * (1f - u * 0.85f)) return new Color(0.96f, 0.92f, 0.8f);
                 }
-                if (Mathf.Abs(p.y + 0.27f) < 0.05f + 0.015f * Mathf.Sin(p.x * 60f) && Mathf.Abs(p.x) < 0.34f) return Color.Lerp(t, new Color(0.6f, 0.45f, 0.3f), 0.5f);
-                if (torso) return Color.Lerp(new Color(0.45f, 0.3f, 0.18f), Color.black, p.x < -0.1f ? 0.25f : 0f);
+                break;
+            }
+            case 9: // golden helmet: an antenna with a red light on top
+                if ((q - new Vector2(0f, 0.4f)).magnitude < 0.036f) return (q - new Vector2(-0.01f, 0.41f)).magnitude < 0.012f ? new Color(1f, 0.8f, 0.8f) : new Color(1f, 0.3f, 0.3f);
+                if (Mathf.Abs(q.x) < 0.013f && q.y > 0.22f && q.y < 0.39f) return new Color(0.95f, 0.75f, 0.25f);
+                if (new Vector2(q.x / 0.05f, (q.y - 0.245f) / 0.022f).magnitude < 1f) return new Color(0.85f, 0.62f, 0.18f);
+                break;
+            case 10: // flames: three tongues rising from the helmet top
+            {
+                for (int f = 0; f < 3; f++)
+                {
+                    float cx = (f - 1) * 0.12f, h = f == 1 ? 0.3f : 0.21f, w0 = f == 1 ? 0.085f : 0.065f, y0 = f == 1 ? 0.2f : 0.17f;
+                    float u = (q.y - y0) / h;
+                    if (u < 0f || u > 1f) continue;
+                    float half = w0 * Mathf.Pow(1f - u, 0.85f) * Mathf.Min(1f, 0.55f + u * 2.2f);
+                    float dx = q.x - cx - Mathf.Sin(u * 3.2f + f) * 0.025f * u;
+                    if (Mathf.Abs(dx) < half)
+                    {
+                        float inner = 1f - Mathf.Abs(dx) / half;
+                        return Color.Lerp(Color.Lerp(new Color(1f, 0.4f, 0.12f), new Color(0.95f, 0.18f, 0.1f), u), new Color(1f, 0.9f, 0.35f), Mathf.Clamp01(inner * 1.6f - u));
+                    }
+                }
+                break;
+            }
+            case 11: // crown on the helmet
+                if (q.y > 0.21f && q.y < 0.39f && Mathf.Abs(q.x) < 0.17f &&
+                    (q.y < 0.27f || Mathf.Repeat((q.x + 0.17f) / 0.113f, 1f) < 0.5f - (q.y - 0.27f) * 3.4f))
+                    return (q - new Vector2(0f, 0.24f)).magnitude < 0.02f ? new Color(0.9f, 0.2f, 0.35f) : (q.x < -0.06f ? new Color(1f, 0.88f, 0.4f) : new Color(1f, 0.78f, 0.22f));
                 break;
         }
         return null;
     }
 
-    static bool IsEye(Vector2 p, bool single)
+    /// <summary>Outfit parts behind the alien (cape, backpack).</summary>
+    static Color? BackAcc(int style, Vector2 q)
     {
-        if (single) return (new Vector2(p.x, (p.y - 0.12f) * 1.15f)).magnitude < 0.2f;
-        foreach (float ex in new[] { -0.26f, -0.2f, 0f, 0.2f, 0.26f })
-            if (new Vector2(p.x - ex, (p.y - 0.12f) * 1.15f).magnitude < 0.13f) return true;
-        return false;
-    }
-
-    /// <summary>Outfit parts behind the figure (cape, backpack).</summary>
-    static Color? OutfitBack(int o, Vector2 p)
-    {
-        if (o <= 0) return null;
-        var d = Cosmetics.Outfits[o];
-        if (d.style == 2 && p.y < -0.25f && p.y > -0.95f && Mathf.Abs(p.x) < 0.32f + (-0.25f - p.y) * 0.25f)
-            return Color.Lerp(d.trim, Color.black, Mathf.Repeat(p.x * 6f, 1f) < 0.5f ? 0f : 0.15f);
-        if (d.style == 1 && Mathf.Abs(p.x) < 0.38f && p.y < -0.28f && p.y > -0.72f) return new Color(0.7f, 0.72f, 0.78f);
-        if (d.style == 9)
-        {
-            // glass space helmet around the head
-            float r = new Vector2(p.x / 0.68f, (p.y - 0.12f) / 0.6f).magnitude;
-            if (r < 1f) return new Color(d.main.r, d.main.g, d.main.b, r > 0.9f ? 0.95f : 0.3f);
-        }
+        if (style == 1 && Mathf.Abs(q.x) < 0.2f && q.y < -0.18f && q.y > -0.4f) return q.x < -0.08f ? new Color(0.62f, 0.64f, 0.7f) : new Color(0.72f, 0.74f, 0.8f);
+        if (style == 2 && q.y < -0.18f && q.y > -0.49f && Mathf.Abs(q.x) < 0.16f + (-0.18f - q.y) * 0.45f)
+            return Mathf.Repeat(q.x * 9f, 1f) < 0.5f ? new Color(0.88f, 0.15f, 0.2f) : new Color(0.75f, 0.1f, 0.15f);
         return null;
     }
 
-    static Color? AlienBase(CharDef c, Vector2 p, Vector2 h, int outfit)
+    static float Seg(Vector2 p, Vector2 a, Vector2 b)
     {
-        Color body = c.body, dark = Color.Lerp(c.body, Color.black, 0.45f), acc = c.accent;
-        Color eye = new Color(0.08f, 0.06f, 0.15f), glint = Color.white;
-        // eyes
-        int eyes = c.style == 1 ? 3 : c.style == 2 ? 1 : 2;
-        for (int e = 0; e < eyes; e++)
-        {
-            float ex = eyes == 1 ? 0f : eyes == 2 ? (e == 0 ? -0.2f : 0.2f) : (e - 1) * 0.26f;
-            float er = eyes == 1 ? 0.2f : 0.13f;
-            Vector2 ep = new Vector2(p.x - ex, (p.y - 0.12f) * 1.15f);
-            if (ep.magnitude < er)
-            {
-                if (liveParts) return ep.magnitude > er * 0.86f ? eye : new Color(0.97f, 0.97f, 1f); // white of the eye only
-                return (ep - new Vector2(-er * 0.35f, er * 0.35f)).magnitude < er * 0.32f ? glint : eye;
-            }
-        }
-        if (h.magnitude < 1f)
-        {
-            // soft top highlight and darker chin give the head some volume
-            if (h.y > 0.45f && h.x < -0.1f && h.magnitude > 0.55f) return Color.Lerp(body, Color.white, 0.35f);
-            return h.y < -0.3f ? Color.Lerp(body, dark, 0.25f) : body;
-        }
-        // helmet dome
-        if (c.style == 3 && new Vector2(p.x / 0.66f, (p.y - 0.12f) / 0.58f).magnitude < 1f)
-            return new Color(acc.r, acc.g, acc.b, new Vector2(p.x / 0.66f, (p.y - 0.12f) / 0.58f).magnitude > 0.9f ? 0.95f : 0.35f);
-        // body: a little suit with an accent belt, arms and feet (tentacles for the octopus)
-        Vector2 bq = new Vector2(p.x / 0.3f, (p.y + 0.5f) / 0.26f);
-        if (bq.magnitude < 1f)
-        {
-            if (Mathf.Abs(p.y + 0.55f) < 0.035f) return acc;
-            return p.x < -0.08f && p.y > -0.45f ? Color.Lerp(dark, body, 0.35f) : dark;
-        }
-        foreach (float sx in new[] { -1f, 1f })
-        {
-            if (!liveParts && new Vector2((p.x - 0.34f * sx) / 0.08f, (p.y + 0.5f) / 0.13f).magnitude < 1f) return Color.Lerp(body, dark, 0.2f); // arms
-            if (c.style != 2 && new Vector2((p.x - 0.14f * sx) / 0.11f, (p.y + 0.8f) / 0.06f).magnitude < 1f) return Color.Lerp(dark, Color.black, 0.3f); // feet
-        }
-        if (c.style == 2)
-            for (int t = 0; t < 4; t++)
-            {
-                float tx = -0.24f + t * 0.16f;
-                float wav = Mathf.Sin(p.y * 14f + t * 1.7f) * 0.035f;
-                if (Mathf.Abs(p.x - tx - wav) < 0.05f * (1f + (p.y + 0.9f)) && p.y < -0.66f && p.y > -0.95f) return body;
-            }
-        // antennae
-        if (c.style == 0)
-        {
-            foreach (float sx in new[] { -1f, 1f })
-            {
-                Vector2 tip = new Vector2(0.3f * sx, 0.86f);
-                if ((p - tip).magnitude < 0.09f) return acc;
-                Vector2 a0 = new Vector2(0.14f * sx, 0.5f);
-                Vector2 ab = tip - a0; float tt = Mathf.Clamp01(Vector2.Dot(p - a0, ab) / ab.sqrMagnitude);
-                if ((p - (a0 + ab * tt)).magnitude < 0.03f) return dark;
-            }
-        }
-        // flame tuft
-        if (c.style == 4 && p.y > 0.45f && p.y < 0.95f && Mathf.Abs(p.x) < 0.3f * (0.95f - p.y) / 0.5f * (0.7f + 0.3f * Mathf.Sin(p.x * 30f)))
-            return Color.Lerp(acc, new Color(1f, 0.4f, 0.1f), (p.y - 0.45f) * 2f);
-        // crown
-        if (c.style == 5 && p.y > 0.48f && p.y < 0.78f && Mathf.Abs(p.x) < 0.34f && (p.y < 0.6f || Mathf.Repeat((p.x + 0.34f) / 0.17f, 1f) < 0.5f - (p.y - 0.6f) * 2.5f))
-            return acc;
-        return null;
+        Vector2 ab = b - a;
+        float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude));
+        return (p - (a + ab * t)).magnitude;
     }
 
-    /// <summary>The alien (species i) wearing an outfit, with a dark outline that keeps it
-    /// readable on any background.</summary>
+    /// <summary>Paints a shape (2x2 supersampled) with Kenney's dark outline into a layer.</summary>
+    static Color[] OutlinedLayer(System.Func<Vector2, Color?> f, float outlinePx)
+    {
+        const int SS = 2;
+        int N = PS * SS;
+        var cols = new Color[N * N];
+        var has = new bool[N * N];
+        bool any = false;
+        for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++)
+        {
+            var c = f(new Vector2((x + 0.5f) / N - 0.5f, (y + 0.5f) / N - 0.5f));
+            if (c.HasValue) { cols[y * N + x] = c.Value; has[y * N + x] = true; any = true; }
+        }
+        if (!any) return null;
+        int r = Mathf.Max(1, Mathf.RoundToInt(outlinePx * SS));
+        var ox = new int[12]; var oy = new int[12];
+        for (int k = 0; k < 12; k++) { ox[k] = Mathf.RoundToInt(Mathf.Cos(k * Mathf.PI / 6f) * r); oy[k] = Mathf.RoundToInt(Mathf.Sin(k * Mathf.PI / 6f) * r); }
+        var layer = new Color[PS * PS];
+        for (int y = 0; y < PS; y++)
+        for (int x = 0; x < PS; x++)
+        {
+            float rr = 0, gg = 0, bb = 0, n = 0;
+            for (int sy = 0; sy < SS; sy++)
+            for (int sx = 0; sx < SS; sx++)
+            {
+                int fx = x * SS + sx, fy = y * SS + sy, i = fy * N + fx;
+                Color c;
+                if (has[i]) c = cols[i];
+                else
+                {
+                    bool edge = false;
+                    for (int k = 0; k < 12 && !edge; k++)
+                    {
+                        int nx = fx + ox[k], ny = fy + oy[k];
+                        if (nx >= 0 && ny >= 0 && nx < N && ny < N && has[ny * N + nx]) edge = true;
+                    }
+                    if (!edge) continue;
+                    c = PilotOutline;
+                }
+                rr += c.r; gg += c.g; bb += c.b; n += 1f;
+            }
+            if (n > 0) layer[y * PS + x] = new Color(rr / n, gg / n, bb / n, n / (SS * SS));
+        }
+        return layer;
+    }
+
+    static Color Over(Color top, Color under)
+    {
+        float a = top.a + under.a * (1f - top.a);
+        if (a <= 0.0001f) return new Color(0, 0, 0, 0);
+        Color c = (top * top.a + under * under.a * (1f - top.a)) / a;
+        c.a = a;
+        return c;
+    }
+
+    /// <summary>The pilot in colour skin i wearing an outfit: icon art (with arms and eyes) or
+    /// the in-game art (live: arms and eyes are drawn by the game).</summary>
+    static Texture2D BuildPilot(int i, int outfit, bool live)
+    {
+        LoadPilot();
+        var b = live ? pilotLive : pilotFull;
+        var src = b.px;
+        Color skin = Cosmetics.Chars[Mathf.Clamp(i, 0, Cosmetics.Chars.Length - 1)].body;
+        int style = outfit > 0 && outfit < Cosmetics.Outfits.Length ? Cosmetics.Outfits[outfit].style : 0;
+        var px = new Color[PS * PS];
+        for (int k = 0; k < px.Length; k++)
+        {
+            Color c = src[k];
+            if (c.a > 0f && b.s[k] >= 0f)
+            {
+                Vector2 q = Local(k);
+                Color? suit = Suit(q) ? SuitColor(style, q) : null;
+                if (style == 2 && InFace(q) && Mathf.Abs(q.y - PilotEyeY) < 0.04f && Mathf.Abs(q.x) < 0.15f) suit = new Color(0.86f, 0.14f, 0.2f); // hero mask
+                c = Recolor(b, k, suit ?? skin);
+                c.a = src[k].a / 255f;
+            }
+            else if (style == 9 && c.a > 0.5f)
+            {
+                // golden helmet rim: the light rim pixels turn gold, keeping their shading
+                Vector2 q = Local(k);
+                Color.RGBToHSV(c, out _, out float s, out float v);
+                if (s < 0.3f && v > 0.62f && q.magnitude > 0.235f && q.magnitude < 0.31f) c = Color.HSVToRGB(0.12f, 0.62f, v * 0.98f);
+            }
+            px[k] = c;
+        }
+        if (style > 0)
+        {
+            var back = OutlinedLayer(q => BackAcc(style, q), 5f);
+            if (back != null) for (int k = 0; k < px.Length; k++) px[k] = Over(px[k], back[k]);
+            var front = OutlinedLayer(q => FrontAcc(style, q), style == 2 || style == 7 ? 2.5f : 5f);
+            if (front != null) for (int k = 0; k < px.Length; k++) px[k] = Over(front[k], px[k]);
+        }
+        var tex = new Texture2D(PS, PS, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        tex.SetPixels(px);
+        tex.Apply();
+        return tex;
+    }
+
+    /// <summary>Market / HUD icon of the pilot.</summary>
     public static Sprite AlienIcon(int i, int outfit = 0)
     {
         int key = i * 100 + outfit;
         if (alienIcons.TryGetValue(key, out var s)) return s;
-        s = PaintOutlined(160, p => AlienColor(i, p * 1.08f, outfit), 0.035f, new Color(0.08f, 0.06f, 0.14f, 0.9f));
+        var t = BuildPilot(i, outfit, false);
+        s = Sprite.Create(t, new Rect(0, 0, PS, PS), new Vector2(0.5f, 0.5f), 100);
         alienIcons[key] = s;
         return s;
     }
 
-    static readonly Dictionary<int, Texture2D> alienTex = new Dictionary<int, Texture2D>();
-
-    /// <summary>Texture of the alien for the in-game character quad.</summary>
-    /// <summary>In-game pilot texture: like the icon, but without arms and pupils (those move).</summary>
+    /// <summary>In-game pilot texture: no arms and eyes (those move).</summary>
     public static Texture2D AlienTexture(int i, int outfit = 0)
     {
         int key = i * 100 + outfit;
         if (alienTex.TryGetValue(key, out var t)) return t;
-        liveParts = true;
-        try
-        {
-            t = PaintOutlined(192, p => AlienColor(i, p * 1.08f, outfit), 0.035f, new Color(0.08f, 0.06f, 0.14f, 0.9f)).texture;
-        }
-        finally { liveParts = false; }
+        t = BuildPilot(i, outfit, true);
         alienTex[key] = t;
         return t;
     }
 
-    /// <summary>Eyes of a species in the unit frame: centre x values, y, radius.</summary>
-    public static float[] EyeXs(int i)
-    {
-        int st = Cosmetics.Chars[i].style;
-        return st == 1 ? new[] { -0.26f, 0f, 0.26f } : st == 2 ? new[] { 0f } : new[] { -0.2f, 0.2f };
-    }
-    public static float EyeR(int i) => Cosmetics.Chars[i].style == 2 ? 0.2f : 0.13f;
-    public const float EyeY = 0.12f;
-
-    /// <summary>Sleeve (arm) and hand colours for a species wearing an outfit.</summary>
+    /// <summary>Sleeve (arm) and hand colours for a colour skin wearing an outfit.</summary>
     public static Color ArmColor(int i, int outfit)
     {
-        var c = Cosmetics.Chars[i];
-        if (outfit > 0)
-        {
-            var o = Cosmetics.Outfits[outfit];
-            if (o.style != 5 && o.style != 8) return o.main;
-        }
-        return Color.Lerp(c.body, Color.Lerp(c.body, Color.black, 0.45f), 0.2f);
+        int style = outfit > 0 ? Cosmetics.Outfits[outfit].style : 0;
+        var suit = style > 0 ? SuitColor(style, new Vector2(0.2f, -0.3f)) : null;
+        if (style == 4) suit = new Color(0.95f, 0.95f, 0.95f);
+        if (style == 5) suit = new Color(0.96f, 0.94f, 0.86f);
+        if (style == 7) suit = new Color(0.13f, 0.13f, 0.18f);
+        return suit ?? Cosmetics.Chars[i].body;
     }
-    public static Color HandColor(int i, int outfit) => outfit > 0 && (Cosmetics.Outfits[outfit].style == 1 || Cosmetics.Outfits[outfit].style == 3) ? Cosmetics.Outfits[outfit].main : Cosmetics.Chars[i].body;
+
+    public static Color HandColor(int i, int outfit)
+    {
+        int style = outfit > 0 ? Cosmetics.Outfits[outfit].style : 0;
+        if (style == 1) return new Color(0.94f, 0.96f, 0.98f);
+        if (style == 2) return new Color(0.9f, 0.16f, 0.2f);
+        if (style == 3) return new Color(0.17f, 0.17f, 0.22f);
+        return Cosmetics.Chars[i].body;
+    }
 
     static bool R(Vector2 q, float x0, float y0, float x1, float y1) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
 
@@ -629,56 +705,6 @@ public static class GunArt
         });
         icons[cacheKey] = s;
         return s;
-    }
-
-    /// <summary>Like Paint, plus a dark outline around the figure. Every sample is evaluated once
-    /// and the outline comes from the sample mask (much faster than re-sampling neighbours;
-    /// this kept the market from stalling while pilot icons were drawn).</summary>
-    static Sprite PaintOutlined(int S, System.Func<Vector2, Color?> f, float outline, Color outlineCol)
-    {
-        const int SS = 3;
-        int N = S * SS;
-        var cols = new Color[N * N];
-        var has = new bool[N * N];
-        for (int y = 0; y < N; y++)
-        for (int x = 0; x < N; x++)
-        {
-            var c = f(new Vector2((x + 0.5f) / N * 2 - 1, (y + 0.5f) / N * 2 - 1));
-            if (c.HasValue) { cols[y * N + x] = c.Value; has[y * N + x] = true; }
-        }
-        int r = Mathf.Max(1, Mathf.RoundToInt(outline / (2f / N)));
-        int[] ox = new int[8], oy = new int[8];
-        for (int k = 0; k < 8; k++) { ox[k] = Mathf.RoundToInt(Mathf.Cos(k * Mathf.PI / 4f) * r); oy[k] = Mathf.RoundToInt(Mathf.Sin(k * Mathf.PI / 4f) * r); }
-        var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-        var px = new Color32[S * S];
-        for (int y = 0; y < S; y++)
-        for (int x = 0; x < S; x++)
-        {
-            float rr = 0, gg = 0, bb = 0, a = 0, al = 0;
-            for (int sy = 0; sy < SS; sy++)
-            for (int sx = 0; sx < SS; sx++)
-            {
-                int fx = x * SS + sx, fy = y * SS + sy, i = fy * N + fx;
-                Color c;
-                if (has[i]) c = cols[i];
-                else
-                {
-                    bool edge = false;
-                    for (int k = 0; k < 8 && !edge; k++)
-                    {
-                        int nx = fx + ox[k], ny = fy + oy[k];
-                        if (nx >= 0 && ny >= 0 && nx < N && ny < N && has[ny * N + nx]) edge = true;
-                    }
-                    if (!edge) continue;
-                    c = outlineCol;
-                }
-                rr += c.r; gg += c.g; bb += c.b; a += 1f; al += c.a;
-            }
-            if (a > 0) { rr /= a; gg /= a; bb /= a; }
-            px[y * S + x] = new Color(rr, gg, bb, al / (SS * SS));
-        }
-        tex.SetPixels32(px); tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100);
     }
 
     static Sprite Paint(int S, System.Func<Vector2, Color?> f)

@@ -23,7 +23,7 @@ public static class ArtTest
         var args = System.Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-artOut") outPath = args[i + 1];
         const int S = 180;
-        int cols = 9, rows = 5;
+        int cols = 12, rows = 5;
         var sheet = new Texture2D(S * cols, S * rows, TextureFormat.RGBA32, false);
         var px = new Color[sheet.width * sheet.height];
         for (int i = 0; i < px.Length; i++) px[i] = new Color(0.16f, 0.17f, 0.26f);

@@ -113,13 +113,24 @@ public class Game : MonoBehaviour
     List<Vector2> GrownMold(float grow) => mold.Grown(grow / Mathf.Max(0.3f, moldScale));
     enum FitState { Clean = 0, Tight = 1, Overflow = 2 }
 
+    // Blast: excess left around the shape up to 10% of the shape's area still goes through the
+    // hole (it is blasted off); it only costs points, up to 55% at the limit
+    const float BlastExcessOk = 0.10f, BlastExcessMaxCut = 0.55f;
+    float lastExcess; // excess area / shape area at the last evaluation
+
     FitState Classify(int overStrict, int overLoose)
     {
+        lastExcess = 0f;
         if (overStrict <= MaxOverflowCells) return FitState.Clean;
         float tightArea = overStrict * piece.CellSize * piece.CellSize;
+        lastExcess = tightArea / Mathf.Max(0.0001f, MoldArea);
+        if (!Craft) return lastExcess <= BlastExcessOk ? FitState.Tight : FitState.Overflow;
         if (overLoose <= MaxOverflowCells && tightArea <= MoldArea * 0.12f) return FitState.Tight;
         return FitState.Overflow;
     }
+
+    /// <summary>Score multiplier for a piece that went through with some excess left.</summary>
+    float TightMult => Craft ? TightPenalty : 1f - BlastExcessMaxCut * Mathf.Clamp01(lastExcess / BlastExcessOk);
 
     // Blast levels 31–50: the -20% tolerance band slowly gets narrower
     float LooseGrowNow => !Craft && level > 30 ? Mathf.Lerp(LooseGrow, 0.22f, (level - 30) / 20f) : LooseGrow;
@@ -1805,18 +1816,23 @@ public class Game : MonoBehaviour
         if (!hit) return false;
         removedCells.Clear();
         Vector2 localHit = piece.tr.InverseTransformPoint(new Vector3(end.x, end.y, PieceZ));
-        if (piece.ZonesReady && piece.ZoneAt(localHit) <= 1)
-        {
-            // Blast: the beam is going into the target shape: weaker cut, slower beam
-            // the target shape resists the beam: 5x tougher than before on early levels (0.08),
-            // getting slowly easier as levels go on (0.3 at level 50); Neşter halves it again
-            float resist = Mathf.Lerp(0.08f, 0.3f, Mathf.Clamp01((level - 1) / 49f));
-            dps *= gun.fx == GunFx.Scalpel ? resist * 0.5f : resist;
-            beamInShapeNow = true;
-        }
-        if (dps > 0f) piece.Damage(localHit, radius, dps * dt, removedCells, true);
+        // the beam is biting into the target shape itself: it slows down (see HandleGun)
+        if (piece.ZonesReady && piece.ZoneAt(localHit) <= 1) beamInShapeNow = true;
+        if (dps > 0f) BlastDamage(localHit, radius, dps * dt, true);
         AfterCut(dir, from);
         return true;
+    }
+
+    /// <summary>Blast: the part of the piece that has to stay (the target shape) resists the beam:
+    /// very hard on early levels (×0.06), slowly easier up to ×0.22 at level 50, Neşter halves
+    /// it again. The excess around it breaks 2.2x as easily as before.</summary>
+    float InsideResist => Mathf.Lerp(0.06f, 0.22f, Mathf.Clamp01((level - 1) / 49f)) * (gun != null && gun.fx == GunFx.Scalpel ? 0.5f : 1f);
+    const float ExcessEase = 2.2f;
+
+    /// <summary>Damage to the piece in Blast, per cell: easy on the excess, hard on the shape.</summary>
+    void BlastDamage(Vector2 local, float r, float amount, bool edgesOnly)
+    {
+        piece.Damage(local, r, amount * ExcessEase, removedCells, edgesOnly, InsideResist / ExcessEase);
     }
 
     /// <summary>Debris, haptics and the Kara Delik crumb score for the cells just removed.</summary>
@@ -1872,7 +1888,7 @@ public class Game : MonoBehaviour
                     removedCells.Clear();
                     float f = storm ? 0.35f : 0.4f;
                     if (Craft) piece.DamageOutside(lp, radius * 0.8f, dps * f * dt, removedCells, null);
-                    else piece.Damage(lp, radius * 0.8f, dps * f * dt, removedCells, true);
+                    else BlastDamage(lp, radius * 0.8f, dps * f * dt, true);
                     Vector2 wp = piece.tr.TransformPoint(lp);
                     for (int s = 0; s < 2; s++)
                         Emit(Vector2.Lerp(end, wp, Random.value) + Random.insideUnitCircle * 0.08f, Random.insideUnitCircle, Color.Lerp(gun.color, Color.white, 0.5f), 0.045f, 0.15f);
@@ -1900,7 +1916,7 @@ public class Game : MonoBehaviour
                     meteorTimer = 0.4f;
                     removedCells.Clear();
                     if (Craft) piece.DamageOutside(localHit, radius * 2.2f, dps * 0.35f, removedCells, null);
-                    else piece.Damage(localHit, radius * 2.2f, dps * 0.35f, removedCells, true);
+                    else BlastDamage(localHit, radius * 2.2f, dps * 0.35f, true);
                     shake = Mathf.Max(shake, 0.06f);
                     for (int q = 0; q < 14; q++)
                         Emit(end, Random.insideUnitCircle * 4f, Color.Lerp(new Color(1f, 0.3f, 0.05f), new Color(1f, 0.9f, 0.3f), Random.value), Random.Range(0.06f, 0.16f), 0.5f);
@@ -1928,7 +1944,7 @@ public class Game : MonoBehaviour
             embers[i] = e;
             removedCells.Clear();
             if (Craft) piece.DamageOutside(e.p, e.r, e.dps * dt, removedCells, null);
-            else piece.Damage(e.p, e.r, e.dps * dt, removedCells, true);
+            else BlastDamage(e.p, e.r, e.dps * dt, true);
             if (Random.value < 0.25f)
                 Emit(piece.tr.TransformPoint(e.p), Vector2.up * Random.Range(0.5f, 1.5f) + Random.insideUnitCircle * 0.5f,
                     gun.fx == GunFx.Toxic ? Color.Lerp(new Color(0.4f, 1f, 0.1f), new Color(0.8f, 1f, 0.4f), Random.value)
@@ -2252,7 +2268,7 @@ public class Game : MonoBehaviour
             liveFit = EvaluateFit(true, out liveState);
         }
         float topScreen = cam.WorldToScreenPoint(new Vector3(0, plateTop, 0)).y;
-        ui.SetFit(true, liveFit, (int)liveState, topScreen);
+        ui.SetFit(true, liveFit, (int)liveState, topScreen, Mathf.RoundToInt((1f - TightMult) * 100f));
 
         if (landed) StartCoroutine(Resolve());
     }
@@ -2286,7 +2302,8 @@ public class Game : MonoBehaviour
             int pts = Mathf.RoundToInt(pct * cfg.mult * (1f + 0.2f * Mathf.Min(combo - 1, 5)));
             bool perfect = pct >= 90 && !tight;
             if (perfect) pts += Mathf.RoundToInt(50 * cfg.mult);
-            if (tight) pts = Mathf.RoundToInt(pts * TightPenalty);
+            int cutPct = tight ? Mathf.RoundToInt((1f - TightMult) * 100f) : 0;
+            if (tight) pts = Mathf.RoundToInt(pts * TightMult);
             if (golden) pts *= 2;
             // gun bonuses: Nişancı +15% on a 90%+ fit, Midas +25% on everything
             if (gun.fx == GunFx.Sniper && pct >= 90) pts = Mathf.RoundToInt(pts * 1.15f);
@@ -2304,10 +2321,10 @@ public class Game : MonoBehaviour
             }
             score += pts;
             sfx.Play(perfect ? sfx.perfect : sfx.pop);
-            string word = Loc.T(tight ? "tightfit" : perfect ? "perfect" : pct >= 70 ? "great" : pct >= 40 ? "good" : "fitsw");
+            string word = tight ? Loc.T("tightfit_n", cutPct) : Loc.T(perfect ? "perfect" : pct >= 70 ? "great" : pct >= 40 ? "good" : "fitsw");
             Color wc = tight ? new Color(1f, 0.65f, 0.25f) : perfect ? new Color(1f, 0.9f, 0.3f) : pct >= 72 ? new Color(0.5f, 1f, 0.65f) : Color.white;
             ui.Feedback(word, wc);
-            ui.Popup("+" + pts + (golden ? "  " + Loc.T("gold") : "") + "\n" + Loc.T("filled", pct), center + Vector3.up * 2.6f, golden ? new Color(1f, 0.85f, 0.3f) : Color.white);
+            ui.Popup("+" + pts + (golden ? "  " + Loc.T("gold") : "") + (cutPct > 0 ? "  (-" + cutPct + "%)" : "") + "\n" + Loc.T("filled", pct), center + Vector3.up * 2.6f, golden ? new Color(1f, 0.85f, 0.3f) : Color.white);
             Haptics.Pulse(perfect ? 45 : 25);
             if (perfect) { ui.Flash(new Color(1f, 0.95f, 0.7f, 0.55f)); ui.StartCoroutine(SlowMo(0.3f, 0.35f)); }
             else ui.StartCoroutine(SlowMo(0.5f, 0.2f));
@@ -2469,7 +2486,10 @@ public class Game : MonoBehaviour
     float charHp, charMaxHp = 200f; // pilot health; a fighter beam takes 25 (twin: 35)
     float charFlash, charFace = 1f;
     Vector2 charPos;
-    const float CharSize = 2.4f; // the pilot towers over the gun it operates
+    const float CharSize = 2.6f; // the pilot towers over the gun it operates
+    // Kenney's astronaut fills the quad from its feet (bottom edge) up to its helmet top at
+    // +0.26; the figure's middle sits this far below the quad centre (local units)
+    const float CharMidY = -0.12f, CharTopY = 0.26f;
 
     void SetupCharacterForLevel()
     {
@@ -2521,7 +2541,7 @@ public class Game : MonoBehaviour
 
         // position: behind the gun on the side away from the barrel, a little higher so the head
         // clears the gun; the pilot is pushed back a touch while firing (recoil)
-        Vector2 target = gunPos + new Vector2(-charFace * 0.5f, 0.85f) - dir * 0.3f;
+        Vector2 target = gunPos + new Vector2(-charFace * 0.5f, 0.85f - CharMidY * CharSize) - dir * 0.3f;
         charPos = Vector2.Lerp(charPos == Vector2.zero ? target : charPos, target, Mathf.Clamp01(step * 10f));
         charKnock = Vector2.Lerp(charKnock, Vector2.zero, Mathf.Clamp01(step * 8f));
         Vector2 fireKick = wasFiring ? -dir * (0.05f + recoil * 0.6f) : Vector2.zero;
@@ -2534,7 +2554,7 @@ public class Game : MonoBehaviour
         character.tr.position = new Vector3(p.x, p.y + bob, GunZ + 0.45f);
         character.tr.rotation = Quaternion.Euler(Tilt, 0, lean + Mathf.Sin(t * 2.3f) * 2f + charKnock.x * -25f);
         character.tr.localScale = new Vector3(CharSize * charFace * (2f - breathe), CharSize * breathe, 1f);
-        charShadow.tr.position = new Vector3(p.x, p.y - CharSize * 0.42f, GunZ + 0.5f);
+        charShadow.tr.position = new Vector3(p.x, p.y - CharSize * 0.48f, GunZ + 0.5f);
         charShadow.tr.localScale = new Vector3(1.5f - bob, 0.45f, 1f);
         charFlash = Mathf.Max(0f, charFlash - step);
         character.mr.sharedMaterial.color = charFlash > 0f && Mathf.Repeat(t * 14f, 1f) < 0.5f ? new Color(1f, 0.45f, 0.45f, 0.55f) : Color.white;
@@ -2543,77 +2563,90 @@ public class Game : MonoBehaviour
             // Kenney's shield dome over the pilot during the short safety window after a hit;
             // it blinks out in the last moments
             float fadeOut = charInvuln < 0.35f ? (Mathf.Repeat(t * 16f, 1f) < 0.5f ? 0.25f : 0.8f) : 0.8f;
-            charShield.tr.position = new Vector3(p.x, p.y + 0.12f + bob, GunZ + 0.2f);
+            charShield.tr.position = new Vector3(p.x, p.y + CharMidY * CharSize + 0.1f + bob, GunZ + 0.2f);
             charShield.tr.rotation = Quaternion.Euler(Tilt, 0, 0);
             float pulse = 1f + 0.03f * Mathf.Sin(t * 9f);
-            charShield.tr.localScale = new Vector3(CharSize * 1.05f * pulse, CharSize * 1.02f * pulse, 1f);
+            charShield.tr.localScale = new Vector3(CharSize * 0.9f * pulse, CharSize * 0.92f * pulse, 1f);
             BotArt.Tint(charShield.mesh, new Color(0.65f, 0.9f, 1f, fadeOut));
         }
 
         int ci = Cosmetics.CharEquipped, oi = Cosmetics.OutfitEquipped;
+        int style = oi > 0 && oi < Cosmetics.Outfits.Length ? Cosmetics.Outfits[oi].style : 0;
         var mb = charMb;
         mb.Clear();
-        float u2w = 0.5f / 1.08f; // unit drawing frame -> quad local units
 
-        // ---- arms: from the shoulders to two grips on the gun (rear grip and barrel)
-        Color sleeve = GunArt.ArmColor(ci, oi), hand = GunArt.HandColor(ci, oi), outline = new Color(0.08f, 0.06f, 0.14f, 0.9f);
-        float armW = 0.095f * CharSize * 0.5f;
-        // two handles at the back of the gun (behind the base, away from the barrel): the pilot
-        // only holds it from behind and never wraps around the barrel
+        // ---- arms: Kenney-style stubby arms with the same dark outline as the art, from the
+        // shoulders to two grips at the back of the gun (the pilot never wraps around the barrel)
+        Color sleeve = GunArt.ArmColor(ci, oi), hand = GunArt.HandColor(ci, oi), outline = GunArt.PilotOutline;
+        float armW = 0.034f * CharSize, lineW = 0.018f * CharSize;
         Vector3 rearGrip = gunHead.tr.TransformPoint(new Vector3(-0.3f, -0.56f, 0f));
         Vector3 frontGrip = gunHead.tr.TransformPoint(new Vector3(0.3f, -0.56f, 0f));
         // the parts mesh sits behind the gun (between the gun and the pilot); z below is relative
         const float partsZ = GunZ + 0.3f;
         mb.z = 0f;
+        Vector2 leftSh = character.tr.TransformPoint(new Vector3(-GunArt.ShoulderX, GunArt.ShoulderY, 0f));
+        Vector2 rightSh = character.tr.TransformPoint(new Vector3(GunArt.ShoulderX, GunArt.ShoulderY, 0f));
+        // each shoulder takes the handle on its own side, so the arms never cross
+        Vector2 gL = rearGrip, gR = frontGrip;
+        if ((leftSh - gL).sqrMagnitude > (leftSh - gR).sqrMagnitude) { var tmp = gL; gL = gR; gR = tmp; }
+        for (int pass = 0; pass < 2; pass++) // outlines of both arms first, then the fills over them
         for (int a = 0; a < 2; a++)
         {
-            // each shoulder takes the handle on its own side, so the arms never cross
-            Vector3 sh = character.tr.TransformPoint(new Vector3((a == 0 ? -0.27f : 0.27f) * u2w, -0.34f * u2w, 0f));
-            Vector2 gA = rearGrip, gB = frontGrip;
-            bool swap = ((Vector2)character.tr.TransformPoint(new Vector3(-0.27f * u2w, 0, 0)) - gA).sqrMagnitude >
-                        ((Vector2)character.tr.TransformPoint(new Vector3(-0.27f * u2w, 0, 0)) - gB).sqrMagnitude;
-            if (swap) { var tmp = gA; gA = gB; gB = tmp; }
-            Vector2 s0 = sh, h = a == 0 ? gA : gB;
+            Vector2 s0 = a == 0 ? leftSh : rightSh, h = a == 0 ? gL : gR;
             Vector2 d = h - s0; float len = Mathf.Max(0.05f, d.magnitude); d /= len;
             Vector2 perp = new Vector2(-d.y, d.x);
-            // elbows bend down and away from the body
-            float bend = (perp.y < 0 ? 1f : -1f) * Mathf.Min(0.35f, len * 0.22f);
-            Ribbon(mb, s0, d, perp, len, 10, q => Mathf.Sin(q * Mathf.PI) * bend, q => armW * 1.35f, q => outline);
-            Ribbon(mb, s0, d, perp, len, 10, q => Mathf.Sin(q * Mathf.PI) * bend, q => armW, q => Color.Lerp(sleeve, Color.black, a == 0 ? 0.18f : 0f));
-            mb.Circle(h, armW * 1.75f, 14, outline, outline);
-            mb.Circle(h, armW * 1.4f, 14, Color.Lerp(hand, Color.white, 0.15f), hand);
+            float bend = (perp.y < 0 ? 1f : -1f) * Mathf.Min(0.22f, len * 0.16f); // elbows bend down and out
+            if (pass == 0)
+            {
+                Ribbon(mb, s0, d, perp, len, 10, q => Mathf.Sin(q * Mathf.PI) * bend, q => armW + lineW, q => outline);
+                mb.Circle(h, armW * 1.2f + lineW, 16, outline, outline);
+            }
+            else
+            {
+                Color fill = a == 0 ? Color.Lerp(sleeve, Color.black, 0.12f) : sleeve;
+                Ribbon(mb, s0, d, perp, len, 10, q => Mathf.Sin(q * Mathf.PI) * bend, q => armW, q => fill);
+                mb.Circle(s0, armW, 12, fill, fill); // the shoulder joint blends into the body
+                mb.Circle(h, armW * 1.2f, 16, Color.Lerp(hand, Color.white, 0.12f), hand);
+            }
         }
 
-        // ---- eyes: pupils look at the shot (or the falling piece), with a blink now and then
+        // ---- eyes: Kenney's dark round eyes with a soft highlight; they turn toward the shot
+        // (or the falling piece) and blink now and then
         Vector2 lookAt = wasFiring ? aim : shapeActive ? (Vector2)shapePos : new Vector2(moldX, moldY);
         blinkT -= step;
         if (blinkT <= 0f) { blinkLeft = 0.13f; blinkT = Random.Range(2.5f, 5f); }
         blinkLeft = Mathf.Max(0f, blinkLeft - step);
-        float er = GunArt.EyeR(ci);
-        bool patch = oi > 0 && Cosmetics.Outfits[oi].style == 4;
-        Color body = Cosmetics.Chars[ci].body;
-        foreach (float ex in GunArt.EyeXs(ci))
+        float rWorld = 0.039f * CharSize * (wasFiring ? 0.92f : 1f);
+        Vector2 upW = ((Vector2)character.tr.up).normalized;
+        Vector2 sideW = new Vector2(upW.y, -upW.x) * charFace; // the art's +x in the world
+        Color eyeCol = GunArt.PilotOutline, shine = new Color(0.4f, 0.4f, 0.45f);
+        for (int k = 0; k < 2; k++)
         {
-            if (patch && ex < -0.1f) continue; // that eye is under the eye patch
-            Vector3 ec = character.tr.TransformPoint(new Vector3(ex * u2w, GunArt.EyeY * u2w, 0f));
-            float rWorld = er * u2w * CharSize;
+            float ex = k == 0 ? -GunArt.PilotEyeX : GunArt.PilotEyeX;
+            if (style == 4 && ex < 0f) continue; // that eye is under the pirate's patch
+            Vector3 ec = character.tr.TransformPoint(new Vector3(ex, GunArt.PilotEyeY, 0f));
             mb.z = ec.z - 0.02f - partsZ; // on the pilot's face
             if (blinkLeft > 0f)
             {
-                mb.Circle(ec, rWorld * 1.02f, 16, body, Color.Lerp(body, Color.black, 0.2f));
+                // closed: a short curved lid line
+                Vector2 e0 = (Vector2)ec - sideW * rWorld * 0.95f;
+                Ribbon(mb, e0, sideW, upW, rWorld * 1.9f, 8, q => -Mathf.Sin(q * Mathf.PI) * rWorld * 0.35f, q => rWorld * 0.22f, q => eyeCol);
                 continue;
             }
             Vector2 toLook = lookAt - (Vector2)ec;
             Vector2 look = toLook.sqrMagnitude > 0.0001f ? toLook.normalized : Vector2.down;
             lookDir = Vector2.Lerp(lookDir, look, Mathf.Clamp01(step * 14f));
-            Vector2 pc = (Vector2)ec + lookDir * rWorld * 0.38f;
-            float pr = rWorld * (wasFiring ? 0.48f : 0.56f); // pupils narrow while firing
-            mb.Circle(pc, pr, 14, new Color(0.06f, 0.04f, 0.12f), new Color(0.12f, 0.08f, 0.22f));
-            mb.Circle(pc + new Vector2(-pr * 0.35f, pr * 0.35f), pr * 0.32f, 8, Color.white, Color.white);
+            Vector2 c = (Vector2)ec + lookDir * rWorld * 0.22f;
+            mb.Circle(c, rWorld, 18, eyeCol, eyeCol);
+            mb.Circle(c + sideW * rWorld * 0.36f + upW * rWorld * 0.22f, rWorld * 0.42f, 12, shine, shine);
         }
-        // health bar over the pilot's head on levels with fighter bots
+        // health bar over the pilot's head (and its hat) on levels with fighter bots
         if (!Craft && FightersFor(level) > 0)
-            HpBar(mb, p + new Vector2(0f, CharSize * 0.52f + bob), 1.3f, charHp / Mathf.Max(1f, charMaxHp), -1.25f);
+        {
+            bool hat = style == 5 || style == 8 || style == 9 || style == 10 || style == 11;
+            Vector2 head = character.tr.TransformPoint(new Vector3(0f, hat ? 0.64f : CharTopY + 0.1f, 0f));
+            HpBar(mb, new Vector2(p.x, head.y + 0.08f), 1.3f, charHp / Mathf.Max(1f, charMaxHp), -1.25f);
+        }
         mb.Apply(charParts.mesh);
         charParts.tr.position = new Vector3(0f, 0f, partsZ);
     }
@@ -2629,6 +2662,7 @@ public class Game : MonoBehaviour
     readonly HashSet<int> workerTouches = new HashSet<int>();
     Vector2 workerAimScreen;
     readonly List<Worker> workers = new List<Worker>();
+    bool workersLastPiece; // the previous piece had workers (early levels then give a quiet one)
     MeshObj weldBeam;
     readonly MeshBuilder weldMb = new MeshBuilder();
 
@@ -2677,19 +2711,26 @@ public class Game : MonoBehaviour
             w.shadow.go.GetComponent<MeshFilter>().sharedMesh = BotShadowMesh();
             workers.Add(w);
         }
+        // Workers only visit some pieces: rarely at level 5 (about 1 in 5), more often later
+        // (up to 3 in 5 at level 50), never two pieces in a row before level 25, and they
+        // arrive a while after the piece starts falling (sooner on later levels).
+        float k = Mathf.Clamp01((level - 5) / 45f);
+        bool any = false;
         for (int i = 0; i < workers.Count; i++)
         {
             var w = workers[i];
             w.m.go.SetActive(false);
             w.shadow.go.SetActive(false);
             w.hasTarget = false; w.stun = 0f; w.weld = 0f; w.hp = 1f; w.hitFlash = 0f;
-            // not on every piece, and only after the piece has fallen a while
-            float chance = level < 20 ? 0.45f : 0.6f;
-            w.gone = Random.value > chance;
-            w.delay = Random.Range(2.5f, 4.5f) + i * 2f;
+            float chance = Mathf.Lerp(0.2f, 0.6f, k) * (i == 0 ? 1f : 0.6f);
+            if (workersLastPiece && level < 25) chance = 0f;
+            w.gone = i >= n || Random.value > chance;
+            any |= !w.gone;
+            w.delay = Random.Range(Mathf.Lerp(4.5f, 2.5f, k), Mathf.Lerp(6.5f, 4.5f, k)) + i * 2.5f;
             // they drop in from above the piece
             w.local = new Vector2(i == 0 ? -0.6f : 0.6f, 2.5f);
         }
+        workersLastPiece = any;
         if (weldBeam != null) weldBeam.go.SetActive(false);
     }
 
@@ -2836,6 +2877,7 @@ public class Game : MonoBehaviour
     {
         int n = Craft ? 0 : FightersFor(level);
         charInvuln = 0f;
+        workersLastPiece = false;
         while (fighters.Count < n)
         {
             // fighter bots: Sova's combat drone (animated), with a red burst on each muzzle
@@ -2868,7 +2910,9 @@ public class Game : MonoBehaviour
             f.dieT = 0f; f.attackT = 0f; f.animT = Random.value; f.dirSign = 0;
             // fighters arrive one at a time, a while after the level starts
             f.alive = false;
-            f.respawn = 6f + i * 9f + Random.Range(0f, 2f);
+            // the first visit comes later on early fighter levels, sooner later on
+            float kv = Mathf.Clamp01((level - 16) / 34f);
+            f.respawn = Mathf.Lerp(12f, 6f, kv) + i * Mathf.Lerp(16f, 9f, kv) + Random.Range(0f, 3f);
         }
         int hintLevel = WorkersFor(level) > 0 && PlayerPrefs.GetInt("hint_workers", 0) == 0 ? 1 : n > 0 && PlayerPrefs.GetInt("hint_fighters", 0) == 0 ? 2 : 0;
         if (!Craft && hintLevel > 0) StartCoroutine(BotHint(hintLevel == 2));
@@ -2965,7 +3009,7 @@ public class Game : MonoBehaviour
                 {
                     f.alive = false;
                     HideFighter(f);
-                    f.respawn = Mathf.Lerp(14f, 10f, k) + Random.Range(0f, 4f); // long, varied gaps between visits
+                    f.respawn = Mathf.Lerp(26f, 11f, k) + Random.Range(0f, 5f); // long, varied gaps between visits, shorter on later levels
                 }
                 continue;
             }
@@ -3130,7 +3174,7 @@ public class Game : MonoBehaviour
         f.dieT = BotArt.Duration(BotArt.Anim.Death); // the break-apart animation plays in UpdateFighters
         f.beam.go.SetActive(false);
         f.flashA.go.SetActive(false); f.flashB.go.SetActive(false);
-        f.respawn = Mathf.Lerp(16f, 12f, Mathf.Clamp01((level - 16) / 34f)) + Random.Range(0f, 4f);
+        f.respawn = Mathf.Lerp(28f, 13f, Mathf.Clamp01((level - 16) / 34f)) + Random.Range(0f, 5f);
         BotExplosion(f.pos, 1.3f);
         int pts = f.twin ? 40 : 25;
         score += pts;
@@ -3265,7 +3309,7 @@ public class Game : MonoBehaviour
             else
             {
                 float s = Mathf.Lerp(0.6f, 1.8f, Ease.OutCubic(k));
-                charHitFx.tr.position = new Vector3(charPos.x, charPos.y + 0.3f, GunZ - 0.7f);
+                charHitFx.tr.position = new Vector3(charPos.x, charPos.y, GunZ - 0.7f);
                 charHitFx.tr.localScale = new Vector3(s, s, 1f);
                 BotArt.Tint(charHitFx.mesh, new Color(1f, 1f, 1f, 1f - k));
             }
@@ -3320,7 +3364,7 @@ public class Game : MonoBehaviour
         if (charHitFx == null) charHitFx = SpriteObj("PilotHit", BotArt.HitRed, 37);
         charHitFx.go.SetActive(true);
         charHitFx.tr.rotation = Quaternion.Euler(0, 0, Random.Range(0f, 90f));
-        charHitFx.tr.position = new Vector3(charPos.x, charPos.y + 0.3f, GunZ - 0.7f);
+        charHitFx.tr.position = new Vector3(charPos.x, charPos.y, GunZ - 0.7f);
         charHitFx.tr.localScale = new Vector3(0.6f, 0.6f, 1f);
         charHitT = 0f;
         charFlash = 1.2f;

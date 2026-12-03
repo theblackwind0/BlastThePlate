@@ -220,10 +220,10 @@ public static class Cosmetics
 
     public static readonly CharDef[] Chars =
     {
-        new CharDef { key = "zip", body = C(120, 230, 90), accent = C(255, 230, 80), price = 0, reqLevel = 1, style = 0 },
+        new CharDef { key = "zip", body = C(93, 212, 170), accent = C(255, 230, 80), price = 0, reqLevel = 1, style = 0 },
         new CharDef { key = "bulut", body = C(110, 180, 255), accent = C(255, 255, 255), price = 400, reqLevel = 2, style = 0 },
         new CharDef { key = "ahtapot", body = C(255, 120, 200), accent = C(255, 200, 240), price = 800, reqLevel = 4, style = 0 },
-        new CharDef { key = "kask", body = C(170, 255, 200), accent = C(200, 210, 230), price = 1300, reqLevel = 6, style = 0 },
+        new CharDef { key = "kask", body = C(255, 205, 60), accent = C(255, 240, 160), price = 1300, reqLevel = 6, style = 0 },
         new CharDef { key = "ates", body = C(255, 140, 60), accent = C(255, 230, 90), price = 2000, reqLevel = 9, style = 0 },
         new CharDef { key = "kral", body = C(170, 110, 255), accent = C(255, 210, 60), price = 3500, reqLevel = 12, style = 0 },
     };

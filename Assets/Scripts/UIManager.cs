@@ -499,13 +499,15 @@ public class UIManager : MonoBehaviour
     }
 
     /// <param name="state">0 = fits, 1 = tight fit (-20%), 2 = overflow</param>
-    public void SetFit(bool visible, float fit, int state, float plateTopScreenY)
+    int lastFitCut = -1;
+
+    public void SetFit(bool visible, float fit, int state, float plateTopScreenY, int cutPct = 20)
     {
         if (fitText.gameObject.activeSelf != visible) fitText.gameObject.SetActive(visible);
         if (!visible) { lastFitPct = -1; return; }
         int pct = Mathf.RoundToInt(fit * 100);
-        if (pct == lastFitPct && state == lastFitState && Mathf.Abs(plateTopScreenY - lastFitY) < 0.5f) return;
-        lastFitPct = pct; lastFitState = state; lastFitY = plateTopScreenY;
+        if (pct == lastFitPct && state == lastFitState && cutPct == lastFitCut && Mathf.Abs(plateTopScreenY - lastFitY) < 0.5f) return;
+        lastFitPct = pct; lastFitState = state; lastFitY = plateTopScreenY; lastFitCut = cutPct;
         if (state == 2)
         {
             fitText.text = Loc.T("overflow");
@@ -513,7 +515,7 @@ public class UIManager : MonoBehaviour
         }
         else if (state == 1)
         {
-            fitText.text = Loc.T("tight", pct);
+            fitText.text = Loc.T("tight_n", pct, cutPct);
             fitText.color = new Color(1f, 0.68f, 0.25f);
         }
         else

@@ -149,9 +149,12 @@ public class Carvable
     }
 
     /// <summary>Applies beam damage around a local point (linear falloff). Destroyed cell
-    /// centres (local space) are appended to removed. Returns true if anything was hit.</summary>
-    public bool Damage(Vector2 local, float r, float amount, List<Vector2> removed, bool edgesOnly = false)
+    /// centres (local space) are appended to removed. Returns true if anything was hit.
+    /// insideMul scales the damage on the target shape's cells (zones 0–1), so the shape can
+    /// resist the beam while the excess around it breaks easily.</summary>
+    public bool Damage(Vector2 local, float r, float amount, List<Vector2> removed, bool edgesOnly = false, float insideMul = 1f)
     {
+        bool zoned = ZonesReady && insideMul != 1f;
         float cs = CellSize;
         int x0 = Mathf.Max(0, Mathf.FloorToInt((local.x - r + half) / cs));
         int x1 = Mathf.Min(N - 1, Mathf.CeilToInt((local.x + r + half) / cs));
@@ -167,7 +170,7 @@ public class Carvable
             float d = (CellCenter(x, y) - local).magnitude;
             if (d > r) continue;
             hit = true;
-            hp[i] -= amount * (1f - 0.6f * d / r);
+            hp[i] -= amount * (zoned && zone[i] <= 1 ? insideMul : 1f) * (1f - 0.6f * d / r);
             MarkDirty(x, y);
             if (hp[i] <= 0f)
             {
