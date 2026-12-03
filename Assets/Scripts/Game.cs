@@ -2534,16 +2534,22 @@ public class Game : MonoBehaviour
         // ---- arms: from the shoulders to two grips on the gun (rear grip and barrel)
         Color sleeve = GunArt.ArmColor(ci, oi), hand = GunArt.HandColor(ci, oi), outline = new Color(0.08f, 0.06f, 0.14f, 0.9f);
         float armW = 0.095f * CharSize * 0.5f;
-        Vector3 rearGrip = gunHead.tr.TransformPoint(new Vector3(-0.17f * charFace, 0.22f, 0f));
-        Vector3 frontGrip = gunHead.tr.TransformPoint(new Vector3(0.15f * charFace, 0.6f, 0f));
-        // the parts mesh sits in front of the gun (hands over it); z below is relative to that
-        const float partsZ = GunZ - 0.75f;
+        // two handles at the back of the gun (behind the base, away from the barrel): the pilot
+        // only holds it from behind and never wraps around the barrel
+        Vector3 rearGrip = gunHead.tr.TransformPoint(new Vector3(-0.3f, -0.56f, 0f));
+        Vector3 frontGrip = gunHead.tr.TransformPoint(new Vector3(0.3f, -0.56f, 0f));
+        // the parts mesh sits behind the gun (between the gun and the pilot); z below is relative
+        const float partsZ = GunZ + 0.3f;
         mb.z = 0f;
         for (int a = 0; a < 2; a++)
         {
-            // the far shoulder holds the barrel, the near one the rear grip
+            // each shoulder takes the handle on its own side, so the arms never cross
             Vector3 sh = character.tr.TransformPoint(new Vector3((a == 0 ? -0.27f : 0.27f) * u2w, -0.34f * u2w, 0f));
-            Vector2 s0 = sh, h = a == 0 ? (Vector2)rearGrip : (Vector2)frontGrip;
+            Vector2 gA = rearGrip, gB = frontGrip;
+            bool swap = ((Vector2)character.tr.TransformPoint(new Vector3(-0.27f * u2w, 0, 0)) - gA).sqrMagnitude >
+                        ((Vector2)character.tr.TransformPoint(new Vector3(-0.27f * u2w, 0, 0)) - gB).sqrMagnitude;
+            if (swap) { var tmp = gA; gA = gB; gB = tmp; }
+            Vector2 s0 = sh, h = a == 0 ? gA : gB;
             Vector2 d = h - s0; float len = Mathf.Max(0.05f, d.magnitude); d /= len;
             Vector2 perp = new Vector2(-d.y, d.x);
             // elbows bend down and away from the body
@@ -2567,7 +2573,7 @@ public class Game : MonoBehaviour
             if (patch && ex < -0.1f) continue; // that eye is under the eye patch
             Vector3 ec = character.tr.TransformPoint(new Vector3(ex * u2w, GunArt.EyeY * u2w, 0f));
             float rWorld = er * u2w * CharSize;
-            mb.z = ec.z - 0.02f - partsZ; // back on the pilot's face, behind the gun
+            mb.z = ec.z - 0.02f - partsZ; // on the pilot's face
             if (blinkLeft > 0f)
             {
                 mb.Circle(ec, rWorld * 1.02f, 16, body, Color.Lerp(body, Color.black, 0.2f));
