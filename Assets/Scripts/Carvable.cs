@@ -23,6 +23,7 @@ public class Carvable
     // shape, 1 = inside the craft-protected band, 2 = inside the clean-fit band, 3 = inside the
     // tolerance band, 4 = outside. Replaces thousands of polygon tests per frame.
     readonly byte[] zone = new byte[N * N];
+    readonly bool[] orig = new bool[N * N]; // material the piece started with
     public bool ZonesReady { get; private set; }
     readonly Texture2D tex;
     readonly Color32[] px = new Color32[N * N];
@@ -75,6 +76,7 @@ public class Carvable
             int i = y * N + x;
             bool on = zone[i] == 0;
             cells[i] = on;
+            orig[i] = on;
             hp[i] = hardness = 1f;
             outside[i] = 0;
             if (on) solid++;
@@ -295,6 +297,46 @@ public class Carvable
         int n = 0;
         for (int i = 0; i < cells.Length; i++) if (cells[i] && zone[i] > 0) n++;
         return n;
+    }
+
+    /// <summary>Worker bots: the nearest cut-away excess cell (outside the tolerance band, part of
+    /// the original piece, touching remaining material) to weld back.</summary>
+    public bool FindRestorable(Vector2 from, out Vector2 target)
+    {
+        target = from;
+        float best = float.MaxValue;
+        for (int y = 0; y < N; y += 1)
+        for (int x = 0; x < N; x++)
+        {
+            int i = y * N + x;
+            if (cells[i] || !orig[i] || zone[i] < 3) continue;
+            if (!Get(x - 1, y) && !Get(x + 1, y) && !Get(x, y - 1) && !Get(x, y + 1)) continue;
+            Vector2 c = CellCenter(x, y);
+            float d = (c - from).sqrMagnitude;
+            if (d < best) { best = d; target = c; }
+        }
+        return best < float.MaxValue;
+    }
+
+    /// <summary>Welds back one cell (and its cut-away neighbours) around a local point.</summary>
+    public bool Restore(Vector2 local)
+    {
+        int cx = Mathf.FloorToInt((local.x + half) / CellSize), cy = Mathf.FloorToInt((local.y + half) / CellSize);
+        bool any = false;
+        for (int y = cy - 1; y <= cy + 1; y++)
+        for (int x = cx - 1; x <= cx + 1; x++)
+        {
+            if (x < 0 || y < 0 || x >= N || y >= N) continue;
+            int i = y * N + x;
+            if (cells[i] || !orig[i] || zone[i] < 3) continue;
+            cells[i] = true;
+            hp[i] = hardness;
+            solid++;
+            any = true;
+            MarkDirty(x, y);
+        }
+        if (any) wallsDirty = true;
+        return any;
     }
 
     /// <summary>Removes every cell whose zone is above maxZone.</summary>

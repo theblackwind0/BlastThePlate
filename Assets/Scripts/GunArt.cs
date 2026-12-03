@@ -141,6 +141,178 @@ public static class GunArt
         return s;
     }
 
+    // ------------------------------------------------------------------ gun skins (2D decals)
+
+    static float Hash(int x, int y) { unchecked { int h = x * 374761393 + y * 668265263; h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) & 0xffff) / 65535f; } }
+
+    /// <summary>Colour of a skin pattern at (u, v) in 0..1 (u across the barrel, v along it).</summary>
+    public static Color SkinColor(int skin, float u, float v)
+    {
+        var d = Cosmetics.Skins[skin];
+        Color a = d.a, b = d.b;
+        switch (d.pattern)
+        {
+            case 0: // flames licking up the barrel
+            {
+                float edge = 0.38f + 0.14f * Mathf.Sin(u * 19f) + 0.08f * Mathf.Sin(u * 41f + 1.3f);
+                if (v < edge) return Color.Lerp(b, a, v / Mathf.Max(0.01f, edge));
+                return Color.Lerp(a, new Color(0.25f, 0.05f, 0.05f), (v - edge) * 0.8f);
+            }
+            case 1: // camouflage blobs
+            {
+                float n = Mathf.Sin(u * 9f + Mathf.Sin(v * 7f) * 2f) + Mathf.Sin(v * 11f + Mathf.Cos(u * 5f) * 2f);
+                return n > 0.8f ? b : n < -0.7f ? new Color(0.28f, 0.22f, 0.15f) : a;
+            }
+            case 2: // zebra stripes
+                return Mathf.Sin(v * 22f + Mathf.Sin(u * 6f) * 1.8f) > 0.1f ? a : b;
+            case 3: // night sky with stars
+            {
+                int gx = Mathf.FloorToInt(u * 8f), gy = Mathf.FloorToInt(v * 16f);
+                float fx = u * 8f - gx - 0.5f, fy = v * 16f - gy - 0.5f;
+                return Hash(gx, gy) > 0.6f && Mathf.Abs(fx) + Mathf.Abs(fy) < 0.28f ? b : Color.Lerp(a, a * 0.6f, v);
+            }
+            case 4: // neon diagonal lines
+                return Mathf.Repeat((u + v) * 6f, 1f) < 0.18f ? b : a;
+            case 5: // carbon weave
+            {
+                int cx = Mathf.FloorToInt(u * 10f), cy = Mathf.FloorToInt(v * 20f);
+                float t = ((cx + cy) & 1) == 0 ? Mathf.Repeat(u * 10f, 1f) : Mathf.Repeat(v * 20f, 1f);
+                return Color.Lerp(a, b, Mathf.Sin(t * Mathf.PI));
+            }
+            case 6: // gold leaf
+                return Hash(Mathf.FloorToInt(u * 24f), Mathf.FloorToInt(v * 48f)) > 0.8f ? b : Color.Lerp(a, b, 0.5f + 0.5f * Mathf.Sin(v * 9f + u * 4f));
+            default: // nebula with stars
+            {
+                float n = 0.5f + 0.25f * Mathf.Sin(u * 7f + v * 5f) + 0.25f * Mathf.Sin(v * 13f - u * 3f);
+                if (Hash(Mathf.FloorToInt(u * 30f), Mathf.FloorToInt(v * 60f)) > 0.93f) return Color.white;
+                return Color.Lerp(a, b, n);
+            }
+        }
+    }
+
+    static readonly Dictionary<int, Texture2D> skinTex = new Dictionary<int, Texture2D>();
+    static readonly Dictionary<int, Sprite> skinIcons = new Dictionary<int, Sprite>();
+
+    /// <summary>Texture painted on the gun barrel in game (rounded strip with a rim).</summary>
+    public static Texture2D SkinTexture(int skin)
+    {
+        if (skinTex.TryGetValue(skin, out var t)) return t;
+        const int W = 48, H = 128;
+        t = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color32[W * H];
+        for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+        {
+            float u = (x + 0.5f) / W, v = (y + 0.5f) / H;
+            float dx = Mathf.Abs(u - 0.5f) * 2f, dy = Mathf.Abs(v - 0.5f) * 2f;
+            bool inside = dx < 0.9f && dy < 0.96f;
+            Color c = SkinColor(skin, u, v);
+            c *= 0.8f + 0.35f * (1f - dx * dx); // fake cylinder shading
+            c.a = inside ? 1f : 0f;
+            px[y * W + x] = c;
+        }
+        t.SetPixels32(px); t.Apply();
+        skinTex[skin] = t;
+        return t;
+    }
+
+    /// <summary>Market/inventory icon: a tilted barrel wearing the skin.</summary>
+    public static Sprite SkinIcon(int skin)
+    {
+        if (skinIcons.TryGetValue(skin, out var s)) return s;
+        s = Paint(140, p =>
+        {
+            Vector2 q = new Vector2((p.x - p.y) * 0.7071f, (p.x + p.y) * 0.7071f);
+            if (Mathf.Abs(q.x) < 0.24f && Mathf.Abs(q.y) < 0.82f)
+            {
+                Color c = SkinColor(skin, q.x / 0.48f + 0.5f, q.y / 1.64f + 0.5f);
+                return c * (0.8f + 0.3f * (1f - Mathf.Pow(q.x / 0.24f, 2f)));
+            }
+            if (Mathf.Abs(q.x) < 0.3f && Mathf.Abs(q.y - 0.86f) < 0.08f) return new Color(0.3f, 0.32f, 0.42f);
+            return null;
+        });
+        skinIcons[skin] = s;
+        return s;
+    }
+
+    // ------------------------------------------------------------------ alien characters
+
+    static readonly Dictionary<int, Sprite> alienIcons = new Dictionary<int, Sprite>();
+
+    /// <summary>Is a point (in a unit frame, head centre at 0,0.1) part of the alien, and which colour.</summary>
+    public static Color? AlienColor(int i, Vector2 p)
+    {
+        var c = Cosmetics.Chars[i];
+        Color body = c.body, dark = Color.Lerp(c.body, Color.black, 0.45f), acc = c.accent;
+        Color eye = new Color(0.08f, 0.06f, 0.15f), glint = Color.white;
+        float hx = c.style == 1 ? 0.62f : 0.52f, hy = 0.44f;
+        Vector2 h = new Vector2(p.x / hx, (p.y - 0.1f) / hy);
+        // eyes
+        int eyes = c.style == 1 ? 3 : c.style == 2 ? 1 : 2;
+        for (int e = 0; e < eyes; e++)
+        {
+            float ex = eyes == 1 ? 0f : eyes == 2 ? (e == 0 ? -0.2f : 0.2f) : (e - 1) * 0.26f;
+            float er = eyes == 1 ? 0.2f : 0.13f;
+            Vector2 ep = new Vector2(p.x - ex, (p.y - 0.12f) * 1.15f);
+            if (ep.magnitude < er) return (ep - new Vector2(-er * 0.35f, er * 0.35f)).magnitude < er * 0.32f ? glint : eye;
+        }
+        if (h.magnitude < 1f)
+        {
+            if (c.style == 3 && h.magnitude > 0.0f && p.y > 0.42f) return Color.Lerp(body, Color.white, 0.25f);
+            return h.y < -0.3f ? Color.Lerp(body, dark, 0.25f) : body;
+        }
+        // helmet dome
+        if (c.style == 3 && new Vector2(p.x / 0.66f, (p.y - 0.12f) / 0.58f).magnitude < 1f)
+            return new Color(acc.r, acc.g, acc.b, new Vector2(p.x / 0.66f, (p.y - 0.12f) / 0.58f).magnitude > 0.9f ? 0.95f : 0.35f);
+        // body
+        if (new Vector2(p.x / 0.3f, (p.y + 0.5f) / 0.26f).magnitude < 1f) return dark;
+        // tentacles
+        if (c.style == 2)
+            for (int t = 0; t < 4; t++)
+            {
+                float tx = -0.36f + t * 0.24f;
+                if (Mathf.Abs(p.x - tx - Mathf.Sin(p.y * 9f) * 0.04f) < 0.06f && p.y < -0.25f && p.y > -0.72f) return body;
+            }
+        // antennae
+        if (c.style == 0 || c.style == 1 && false)
+        {
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                Vector2 tip = new Vector2(0.3f * sx, 0.86f);
+                if ((p - tip).magnitude < 0.09f) return acc;
+                Vector2 a0 = new Vector2(0.14f * sx, 0.5f);
+                Vector2 ab = tip - a0; float tt = Mathf.Clamp01(Vector2.Dot(p - a0, ab) / ab.sqrMagnitude);
+                if ((p - (a0 + ab * tt)).magnitude < 0.03f) return dark;
+            }
+        }
+        // flame tuft
+        if (c.style == 4 && p.y > 0.45f && p.y < 0.95f && Mathf.Abs(p.x) < 0.3f * (0.95f - p.y) / 0.5f * (0.7f + 0.3f * Mathf.Sin(p.x * 30f)))
+            return Color.Lerp(acc, new Color(1f, 0.4f, 0.1f), (p.y - 0.45f) * 2f);
+        // crown
+        if (c.style == 5 && p.y > 0.48f && p.y < 0.78f && Mathf.Abs(p.x) < 0.34f && (p.y < 0.6f || Mathf.Repeat((p.x + 0.34f) / 0.17f, 1f) < 0.5f - (p.y - 0.6f) * 2.5f))
+            return acc;
+        return null;
+    }
+
+    public static Sprite AlienIcon(int i)
+    {
+        if (alienIcons.TryGetValue(i, out var s)) return s;
+        s = Paint(128, p => AlienColor(i, p * 1.05f));
+        alienIcons[i] = s;
+        return s;
+    }
+
+    static readonly Dictionary<int, Texture2D> alienTex = new Dictionary<int, Texture2D>();
+
+    /// <summary>Texture of the alien for the in-game character quad.</summary>
+    public static Texture2D AlienTexture(int i)
+    {
+        if (alienTex.TryGetValue(i, out var t)) return t;
+        t = AlienIcon(i).texture;
+        alienTex[i] = t;
+        return t;
+    }
+
     static bool R(Vector2 q, float x0, float y0, float x1, float y1) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
 
     static bool Tri(Vector2 p, Vector2 a, Vector2 b, Vector2 c)

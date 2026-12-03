@@ -917,10 +917,13 @@ public class UIManager : MonoBehaviour
     readonly RectTransform[] cStatFill = new RectTransform[StatRows];
     readonly Image[] cStatFillImg = new Image[StatRows];
     readonly List<GameObject> cGunOnly = new List<GameObject>();
-    Button cBuy, cEquipBlast, cEquipCraft, tabGuns, tabAbilities;
+    Button cBuy, cEquipBlast, cEquipCraft;
+    readonly Button[] shopTabs = new Button[5];
     Text cBuyText, cEquipBlastText, cEquipCraftText;
     RectTransform shopCard;
-    bool shopInventory, shopAbilityTab;
+    bool shopInventory;
+    int shopTab; // 0 guns, 1 abilities, 2 characters, 3 gun skins, 4 upgrades
+    bool shopAbilityTab => shopTab == 1;
     int shopPos;
     readonly List<int> shopList = new List<int>();
     static readonly Color CardDark = new Color(0.13f, 0.14f, 0.22f, 0.97f);
@@ -948,8 +951,12 @@ public class UIManager : MonoBehaviour
         shopLevel = UIKit.Label(lv, "", 36, new Color(1, 1, 1, 0.92f));
         var eq = UIKit.Box(s, "Equipped", new Vector2(0.5f, 1f), new Vector2(0, -226), new Vector2(1000, 50));
         shopEquipped = UIKit.Label(eq, "", 30, new Color(1f, 0.92f, 0.6f), TextAnchor.MiddleCenter, FontStyle.Normal);
-        tabGuns = LButton(s, "tab_guns", Accent, new Vector2(0.5f, 1f), new Vector2(-165, -295), new Vector2(310, 80), () => SetShopTab(false), 38);
-        tabAbilities = LButton(s, "tab_abilities", Accent, new Vector2(0.5f, 1f), new Vector2(165, -295), new Vector2(310, 80), () => SetShopTab(true), 38);
+        string[] tabKeys = { "tab_guns", "tab_abilities", "tab_chars", "tab_skins", "tab_upgrades" };
+        for (int t = 0; t < 5; t++)
+        {
+            int tab = t;
+            shopTabs[t] = LButton(s, tabKeys[t], Accent, new Vector2(0.5f, 1f), new Vector2((t - 2) * 206, -295), new Vector2(198, 76), () => SetShopTab(tab), 27);
+        }
 
         // the item card (dark, like the concept cards)
         shopCard = UIKit.Box(s, "GunCard", new Vector2(0.5f, 1f), new Vector2(0, -955), new Vector2(980, 1200));
@@ -1005,6 +1012,21 @@ public class UIManager : MonoBehaviour
         cSpecialHead = CardLabel(inner, "Head", new Vector2(0, 1), new Vector2(1, 1), new Vector2(25, -58), new Vector2(-20, -8), 31, Color.white);
         cSpecial = CardLabel(inner, "Text", new Vector2(0, 0), new Vector2(1, 1), new Vector2(25, 8), new Vector2(-20, -58), 32, Color.white, TextAnchor.UpperLeft);
 
+        // upgrade rows (upgrades tab): name + effect, level pips, buy / on-off button
+        upPanel = UIKit.Rect(shopCard, "Upgrades", new Vector2(0, 1), new Vector2(1, 1), new Vector2(30, -1040), new Vector2(-30, -350));
+        for (int r = 0; r < 5; r++)
+        {
+            int row = r;
+            float y = -r * 138f;
+            var rowRt = UIKit.Rect(upPanel, "Row", new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 126), new Vector2(0, y));
+            UIKit.Img(rowRt, UIKit.Rounded, new Color(1, 1, 1, 0.06f), true);
+            upName[r] = CardLabel(rowRt, "N", new Vector2(0, 0.5f), new Vector2(0.62f, 1f), new Vector2(22, 0), new Vector2(0, -6), 33, Color.white);
+            upDesc[r] = CardLabel(rowRt, "D", new Vector2(0, 0f), new Vector2(0.62f, 0.5f), new Vector2(22, 6), Vector2.zero, 26, new Color(0.75f, 0.8f, 0.92f), TextAnchor.MiddleLeft, FontStyle.Normal);
+            upPips[r] = CardLabel(rowRt, "P", new Vector2(0.45f, 0f), new Vector2(0.64f, 1f), Vector2.zero, Vector2.zero, 30, new Color(1f, 0.8f, 0.3f), TextAnchor.MiddleCenter);
+            upBtn[r] = UIKit.Button(rowRt, "", Green, new Vector2(1f, 0.5f), new Vector2(-150, 0), new Vector2(280, 96), () => OnUpgradeRow(row), 30);
+            upBtnText[r] = upBtn[r].GetComponentInChildren<Text>();
+        }
+
         // actions: buy in the market, equip per mode in the inventory
         cBuy = UIKit.Button(shopCard, "", Green, new Vector2(0.5f, 0f), new Vector2(0, 80), new Vector2(680, 110), () => OnShopAction(0), 40);
         cBuyText = cBuy.GetComponentInChildren<Text>();
@@ -1031,11 +1053,18 @@ public class UIManager : MonoBehaviour
     {
         if (shopList.Count == 0) return;
         int i = shopList[shopPos];
-        if (shopAbilityTab)
+        if (shopTab == 1)
         {
             if (which == 0) game.OnBuyAbility(i);
             else game.OnToggleAbility(i, which == 2);
         }
+        else if (shopTab == 2) game.OnCharAction(i);
+        else if (shopTab == 3)
+        {
+            if (which == 0) game.OnBuySkin(i);
+            else game.OnToggleSkin(i, which == 2);
+        }
+        else if (shopTab == 4) { }
         else
         {
             if (which == 0) game.OnBuy(i);
@@ -1048,15 +1077,24 @@ public class UIManager : MonoBehaviour
         HideAll();
         shop.SetActive(true);
         shopInventory = inventory;
-        SetShopTab(abilities);
+        SetShopTab(abilities ? 1 : 0);
     }
 
-    void SetShopTab(bool abilities)
+    public void ShowShopTab(bool inventory, int tab)
     {
-        shopAbilityTab = abilities;
+        HideAll();
+        shop.SetActive(true);
+        shopInventory = inventory;
+        SetShopTab(tab);
+    }
+
+    void SetShopTab(int tab)
+    {
+        shopTab = tab;
         shopPos = 0;
         BuildShopList();
-        if (!abilities)
+        if (tab == 4) shopPos = Mathf.Max(0, shopList.IndexOf(Progress.Equipped(false)));
+        if (tab == 0)
         {
             if (shopInventory) shopPos = Mathf.Max(0, shopList.IndexOf(Progress.Equipped(false))); // the Blast gun
             else for (int i = 0; i < shopList.Count; i++) if (!Progress.Owned(shopList[i])) { shopPos = i; break; } // first gun still to buy
@@ -1068,6 +1106,21 @@ public class UIManager : MonoBehaviour
     void BuildShopList()
     {
         shopList.Clear();
+        if (shopTab == 2)
+        {
+            for (int i = 0; i < Cosmetics.Chars.Length; i++) if (!shopInventory || Cosmetics.CharOwned(i)) shopList.Add(i);
+            return;
+        }
+        if (shopTab == 3)
+        {
+            for (int i = 0; i < Cosmetics.Skins.Length; i++) if (!shopInventory || Cosmetics.SkinOwned(i)) shopList.Add(i);
+            return;
+        }
+        if (shopTab == 4)
+        {
+            for (int i = 0; i < Guns.All.Length; i++) if (Progress.Owned(i)) shopList.Add(i); // upgrades for guns you own
+            return;
+        }
         if (shopAbilityTab)
         {
             for (int i = 0; i < Abilities.All.Length; i++)
@@ -1099,9 +1152,12 @@ public class UIManager : MonoBehaviour
         shopLevel.text = Loc.T("player_lv", pl) + "   •   " + Progress.Xp + " / " + Progress.XpNeed(pl) + " XP";
         shopEquipped.text = Loc.T("eq_line", GunName(Progress.Equipped(false)), GunName(Progress.Equipped(true)));
         shopPage.text = shopList.Count == 0 ? "0 / 0" : (shopPos + 1) + " / " + shopList.Count;
-        tabGuns.GetComponent<Image>().color = shopAbilityTab ? Disabled : Accent;
-        tabAbilities.GetComponent<Image>().color = shopAbilityTab ? new Color(0.25f, 0.6f, 0.95f) : Disabled;
-        foreach (var go in cGunOnly) go.SetActive(!shopAbilityTab);
+        Color[] tabCols = { Accent, new Color(0.25f, 0.6f, 0.95f), new Color(0.35f, 0.8f, 0.4f), new Color(0.95f, 0.5f, 0.85f), new Color(1f, 0.7f, 0.2f) };
+        for (int t = 0; t < 5; t++) shopTabs[t].GetComponent<Image>().color = t == shopTab ? tabCols[t] : Disabled;
+        foreach (var go in cGunOnly) go.SetActive(shopTab == 0);
+        upPanel.gameObject.SetActive(shopTab == 4);
+        cDesc.gameObject.SetActive(shopTab != 4);
+        cSpecialBox.transform.parent.gameObject.SetActive(shopTab != 4);
         if (shopAdminHint != null) shopAdminHint.gameObject.SetActive(false);
         cBuy.gameObject.SetActive(!shopInventory);
         cEquipBlast.gameObject.SetActive(shopInventory);
@@ -1113,13 +1169,17 @@ public class UIManager : MonoBehaviour
             // inventory without any ability yet
             cAccent.color = Disabled;
             cIcon.sprite = GunArt.Ability(0);
-            cNum.text = ""; cName.text = Loc.T("tab_abilities"); cTag.text = ""; cStatus.text = "";
-            cDesc.text = Loc.T("ab_empty");
+            cNum.text = ""; cName.text = Loc.T(shopTab == 3 ? "tab_skins" : "tab_abilities"); cTag.text = ""; cStatus.text = "";
+            cDesc.text = Loc.T(shopTab == 3 ? "skin_empty" : "ab_empty");
             cSpecialHead.text = ""; cSpecial.text = ""; cSpecialBox.color = Disabled;
             cEquipBlast.gameObject.SetActive(false); cEquipCraft.gameObject.SetActive(false);
+            cBuy.gameObject.SetActive(false);
             return;
         }
         if (shopAbilityTab) { RefreshAbilityCard(shopList[shopPos], pl, statusBg); return; }
+        if (shopTab == 2) { RefreshCharCard(shopList[shopPos], pl, statusBg); return; }
+        if (shopTab == 3) { RefreshSkinCard(shopList[shopPos], pl, statusBg); return; }
+        if (shopTab == 4) { RefreshUpgradeCard(shopList[shopPos], statusBg); return; }
 
         int gi = shopList[shopPos];
         var g = Guns.Get(gi);
@@ -1172,6 +1232,152 @@ public class UIManager : MonoBehaviour
             cEquipBlastText.text = Loc.T(eb ? "equipped_blast" : "equip_blast");
             cEquipCraftText.text = Loc.T(ec ? "equipped_craft" : "equip_craft");
         }
+    }
+
+    RectTransform upPanel;
+    readonly Text[] upName = new Text[5], upDesc = new Text[5], upPips = new Text[5], upBtnText = new Text[5];
+    readonly Button[] upBtn = new Button[5];
+
+    void OnUpgradeRow(int row)
+    {
+        if (shopList.Count == 0) return;
+        int gi = shopList[shopPos];
+        var u = Cosmetics.Upgrades[row];
+        if (shopInventory) game.OnToggleUpgrade(gi, u);
+        else game.OnBuyUpgrade(gi, u);
+    }
+
+    void RefreshUpgradeCard(int gi, Image statusBg)
+    {
+        var g = Guns.Get(gi);
+        Color col = g.fx == GunFx.Prism ? new Color(0.85f, 0.9f, 1f) : g.color;
+        cAccent.color = col;
+        cIcon.sprite = GunArt.Icon(gi);
+        cNum.text = "";
+        cName.text = Loc.T("g_" + g.key + "_name");
+        cTag.text = Loc.T("up_title");
+        cTag.color = col;
+        cStatus.text = Loc.T("owned");
+        statusBg.color = new Color(0.45f, 0.9f, 0.6f);
+        cBuy.gameObject.SetActive(false); cEquipBlast.gameObject.SetActive(false); cEquipCraft.gameObject.SetActive(false);
+        bool any = false;
+        for (int r = 0; r < 5; r++)
+        {
+            var u = Cosmetics.Upgrades[r];
+            int lv = Cosmetics.UpLevel(gi, u), max = Cosmetics.MaxLevel(u);
+            upName[r].text = Loc.T("up_" + u.ToString().ToLowerInvariant());
+            upDesc[r].text = Loc.T("up_" + u.ToString().ToLowerInvariant() + "_d");
+            upPips[r].text = new string('●', lv) + new string('○', max - lv);
+            var img = upBtn[r].GetComponent<Image>();
+            if (shopInventory)
+            {
+                bool on = Cosmetics.UpEnabled(gi, u);
+                upBtn[r].interactable = lv > 0;
+                img.color = lv == 0 ? Disabled : on ? Green : new Color(0.6f, 0.35f, 0.35f);
+                upBtnText[r].text = lv == 0 ? Loc.T("up_none") : Loc.T(on ? "on" : "off");
+            }
+            else
+            {
+                bool maxed = lv >= max;
+                int price = Cosmetics.UpPrice(gi, u);
+                bool can = !maxed && Progress.Gold >= price;
+                upBtn[r].interactable = !maxed && (can || Game.AdminBuild);
+                if (!maxed && !can) any = true;
+                img.color = maxed ? new Color(0.3f, 0.6f, 0.45f) : can ? Green : Disabled;
+                upBtnText[r].text = maxed ? "MAX" : "+ " + price;
+            }
+        }
+        if (shopAdminHint != null) { shopAdminHint.gameObject.SetActive(!shopInventory && any); shopAdminHint.text = Loc.T("admin_ab_tap"); }
+    }
+
+    void RefreshCharCard(int ci, int pl, Image statusBg)
+    {
+        var c = Cosmetics.Chars[ci];
+        cAccent.color = c.body;
+        cIcon.sprite = GunArt.AlienIcon(ci);
+        cNum.text = "";
+        cName.text = Loc.T("ch_" + c.key + "_name");
+        cTag.text = c.price > 0 ? Loc.T("price", c.price) : Loc.T("free");
+        cTag.color = c.body;
+        cDesc.text = Loc.T("ch_" + c.key + "_desc");
+        cSpecialHead.text = Loc.T("ch_how"); cSpecialHead.color = c.body; cSpecialBox.color = c.body;
+        cSpecial.text = Loc.T("ch_usage");
+        bool owned = Cosmetics.CharOwned(ci), eq = Cosmetics.CharEquipped == ci;
+        cStatus.text = owned ? Loc.T(eq ? "equipped" : "owned") : pl < c.reqLevel ? Loc.T("req_lv", c.reqLevel) : Loc.T("price", c.price);
+        statusBg.color = owned ? new Color(0.45f, 0.9f, 0.6f) : new Color(1f, 0.8f, 0.25f);
+        cEquipBlast.gameObject.SetActive(false); cEquipCraft.gameObject.SetActive(false);
+        cBuy.gameObject.SetActive(true);
+        if (shopInventory || owned)
+        {
+            cBuy.interactable = !eq;
+            cBuy.GetComponent<Image>().color = eq ? new Color(0.3f, 0.6f, 0.45f) : Accent;
+            cBuyText.text = Loc.T(eq ? "equipped" : "equip");
+        }
+        else
+        {
+            bool can = Cosmetics.CanBuyChar(ci);
+            cBuy.interactable = can || Game.AdminBuild;
+            cBuy.GetComponent<Image>().color = can ? Green : Disabled;
+            cBuyText.text = pl < c.reqLevel ? Loc.T("locked_lv", c.reqLevel) : Progress.Gold < c.price ? Loc.T("no_gold", c.price) : Loc.T("buy", c.price);
+            if (shopAdminHint != null) { shopAdminHint.gameObject.SetActive(!can); shopAdminHint.text = Loc.T("admin_gun_tap"); }
+        }
+    }
+
+    void RefreshSkinCard(int si, int pl, Image statusBg)
+    {
+        var k = Cosmetics.Skins[si];
+        cAccent.color = k.b;
+        cIcon.sprite = GunArt.SkinIcon(si);
+        cNum.text = "";
+        cName.text = Loc.T("sk_" + k.key + "_name");
+        cTag.text = Loc.T("price", k.price);
+        cTag.color = k.b;
+        cDesc.text = Loc.T("sk_desc");
+        cSpecialHead.text = Loc.T("ab_how"); cSpecialHead.color = k.b; cSpecialBox.color = k.b;
+        cSpecial.text = Loc.T("sk_usage");
+        bool owned = Cosmetics.SkinOwned(si);
+        cStatus.text = owned ? Loc.T("owned") : pl < k.reqLevel ? Loc.T("req_lv", k.reqLevel) : Loc.T("price", k.price);
+        statusBg.color = owned ? new Color(0.45f, 0.9f, 0.6f) : new Color(1f, 0.8f, 0.25f);
+        if (!shopInventory)
+        {
+            bool can = Cosmetics.CanBuySkin(si);
+            cBuy.interactable = !owned && (can || Game.AdminBuild);
+            cBuy.GetComponent<Image>().color = owned ? new Color(0.3f, 0.6f, 0.45f) : can ? Green : Disabled;
+            cBuyText.text = owned ? Loc.T("owned") : pl < k.reqLevel ? Loc.T("locked_lv", k.reqLevel) : Progress.Gold < k.price ? Loc.T("no_gold", k.price) : Loc.T("buy", k.price);
+            if (shopAdminHint != null) { shopAdminHint.gameObject.SetActive(!owned && !can); shopAdminHint.text = Loc.T("admin_gun_tap"); }
+        }
+        else
+        {
+            int gb = Progress.Equipped(false), gc = Progress.Equipped(true);
+            bool ob = Cosmetics.SkinOn(gb) == si, oc = Cosmetics.SkinOn(gc) == si;
+            cEquipBlast.GetComponent<Image>().color = ob ? Accent : Disabled;
+            cEquipCraft.GetComponent<Image>().color = oc ? Green : Disabled;
+            cEquipBlastText.text = (ob ? "✓ " : "+ ") + Loc.T("tab_blast") + ": " + GunName(gb);
+            cEquipCraftText.text = (oc ? "✓ " : "+ ") + Loc.T("tab_craft") + ": " + GunName(gc);
+        }
+    }
+
+    // ---------------- alien pilot HP (HUD) ----------------
+    RectTransform charHpRoot;
+    Image charHpIcon;
+    Text charHpText;
+
+    public void SetCharHp(int hp, int max, bool visible, int charIndex)
+    {
+        if (charHpRoot == null)
+        {
+            charHpRoot = UIKit.Box(hud.transform, "PilotHp", new Vector2(1f, 1f), new Vector2(-140, -250), new Vector2(230, 72));
+            UIKit.Img(charHpRoot, UIKit.Rounded, new Color(0, 0, 0, 0.2f), true);
+            var ic = UIKit.Box(charHpRoot, "Icon", new Vector2(0f, 0.5f), new Vector2(40, 0), new Vector2(62, 62));
+            charHpIcon = UIKit.Img(ic, GunArt.AlienIcon(0), Color.white);
+            var t = UIKit.Rect(charHpRoot, "Hp", Vector2.zero, Vector2.one, new Vector2(78, 0), new Vector2(-10, 0));
+            charHpText = UIKit.Label(t, "", 40, new Color(0.5f, 1f, 0.55f), TextAnchor.MiddleLeft);
+        }
+        charHpRoot.gameObject.SetActive(visible);
+        if (!visible) return;
+        charHpIcon.sprite = GunArt.AlienIcon(charIndex);
+        charHpText.text = new string('♥', Mathf.Max(0, hp)) + new string('♡', Mathf.Max(0, max - hp));
+        StartCoroutine(UIKit.PopIn(charHpRoot, 0.25f));
     }
 
     void RefreshAbilityCard(int ai, int pl, Image statusBg)

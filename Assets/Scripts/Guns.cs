@@ -201,3 +201,91 @@ public static class Abilities
         PlayerPrefs.Save();
     }
 }
+
+/// <summary>An alien character skin (the little pilot behind the beam gun).</summary>
+public class CharDef { public string key; public Color body, accent; public int price, reqLevel, style; }
+
+/// <summary>A 2D decal skin painted on the gun barrel.</summary>
+public class SkinDef { public string key; public Color a, b; public int price, reqLevel, pattern; }
+
+public enum UpgradeKind { Power, Width, Speed, Overdrive, DoubleShot }
+
+/// <summary>Characters, gun skins and per-gun upgrades bought with gold.</summary>
+public static class Cosmetics
+{
+    static Color C(int r, int g, int b) => new Color(r / 255f, g / 255f, b / 255f);
+
+    public static readonly CharDef[] Chars =
+    {
+        new CharDef { key = "zip", body = C(120, 230, 90), accent = C(255, 230, 80), price = 0, reqLevel = 1, style = 0 },
+        new CharDef { key = "bulut", body = C(110, 180, 255), accent = C(255, 255, 255), price = 400, reqLevel = 2, style = 1 },
+        new CharDef { key = "ahtapot", body = C(255, 120, 200), accent = C(255, 200, 240), price = 800, reqLevel = 4, style = 2 },
+        new CharDef { key = "kask", body = C(170, 255, 200), accent = C(200, 210, 230), price = 1300, reqLevel = 6, style = 3 },
+        new CharDef { key = "ates", body = C(255, 140, 60), accent = C(255, 230, 90), price = 2000, reqLevel = 9, style = 4 },
+        new CharDef { key = "kral", body = C(170, 110, 255), accent = C(255, 210, 60), price = 3500, reqLevel = 12, style = 5 },
+    };
+
+    public static readonly SkinDef[] Skins =
+    {
+        new SkinDef { key = "alev", a = C(255, 90, 30), b = C(255, 220, 60), price = 300, reqLevel = 1, pattern = 0 },
+        new SkinDef { key = "kamuflaj", a = C(70, 100, 50), b = C(140, 160, 90), price = 400, reqLevel = 2, pattern = 1 },
+        new SkinDef { key = "zebra", a = C(20, 20, 25), b = C(245, 245, 245), price = 500, reqLevel = 3, pattern = 2 },
+        new SkinDef { key = "yildiz", a = C(40, 40, 120), b = C(255, 230, 90), price = 700, reqLevel = 4, pattern = 3 },
+        new SkinDef { key = "neon", a = C(20, 10, 40), b = C(0, 255, 230), price = 900, reqLevel = 6, pattern = 4 },
+        new SkinDef { key = "karbon", a = C(30, 30, 34), b = C(80, 80, 90), price = 1200, reqLevel = 8, pattern = 5 },
+        new SkinDef { key = "varak", a = C(200, 150, 30), b = C(255, 235, 140), price = 1800, reqLevel = 10, pattern = 6 },
+        new SkinDef { key = "nebula", a = C(60, 20, 110), b = C(255, 120, 220), price = 2600, reqLevel = 12, pattern = 7 },
+    };
+
+    public static readonly UpgradeKind[] Upgrades = { UpgradeKind.Power, UpgradeKind.Width, UpgradeKind.Speed, UpgradeKind.Overdrive, UpgradeKind.DoubleShot };
+    public static int MaxLevel(UpgradeKind u) => u == UpgradeKind.DoubleShot ? 1 : u == UpgradeKind.Overdrive ? 2 : 3;
+
+    // ---- characters
+    public static bool CharOwned(int i) => i == 0 || PlayerPrefs.GetInt("ch_own_" + Chars[i].key, 0) == 1;
+    public static int CharEquipped { get { int i = PlayerPrefs.GetInt("ch_eq", 0); return i >= 0 && i < Chars.Length && CharOwned(i) ? i : 0; } }
+    public static void EquipChar(int i) { if (CharOwned(i)) { PlayerPrefs.SetInt("ch_eq", i); PlayerPrefs.Save(); } }
+    public static bool CanBuyChar(int i) => !CharOwned(i) && Progress.Level >= Chars[i].reqLevel && Progress.Gold >= Chars[i].price;
+    public static bool BuyChar(int i, bool free)
+    {
+        if (CharOwned(i) || (!free && !CanBuyChar(i))) return false;
+        if (!free) Progress.Gold -= Chars[i].price;
+        PlayerPrefs.SetInt("ch_own_" + Chars[i].key, 1); PlayerPrefs.Save();
+        return true;
+    }
+
+    // ---- gun skins (owned once, applied per gun)
+    public static bool SkinOwned(int i) => PlayerPrefs.GetInt("sk_own_" + Skins[i].key, 0) == 1;
+    public static bool CanBuySkin(int i) => !SkinOwned(i) && Progress.Level >= Skins[i].reqLevel && Progress.Gold >= Skins[i].price;
+    public static bool BuySkin(int i, bool free)
+    {
+        if (SkinOwned(i) || (!free && !CanBuySkin(i))) return false;
+        if (!free) Progress.Gold -= Skins[i].price;
+        PlayerPrefs.SetInt("sk_own_" + Skins[i].key, 1); PlayerPrefs.Save();
+        return true;
+    }
+    /// <summary>Skin index on a gun, or -1 for none.</summary>
+    public static int SkinOn(int gun) { int s = PlayerPrefs.GetInt("sk_on_" + Guns.Get(gun).key, -1); return s >= 0 && s < Skins.Length && SkinOwned(s) ? s : -1; }
+    public static void SetSkinOn(int gun, int skin) { PlayerPrefs.SetInt("sk_on_" + Guns.Get(gun).key, skin); PlayerPrefs.Save(); }
+
+    // ---- per-gun upgrades
+    public static int UpLevel(int gun, UpgradeKind u) => PlayerPrefs.GetInt("up_" + Guns.Get(gun).key + "_" + u, 0);
+    public static bool UpEnabled(int gun, UpgradeKind u) => PlayerPrefs.GetInt("up_on_" + Guns.Get(gun).key + "_" + u, 1) == 1;
+    public static void SetUpEnabled(int gun, UpgradeKind u, bool on) { PlayerPrefs.SetInt("up_on_" + Guns.Get(gun).key + "_" + u, on ? 1 : 0); PlayerPrefs.Save(); }
+    /// <summary>Active level of an upgrade (0 if switched off in the inventory).</summary>
+    public static int UpActive(int gun, UpgradeKind u) => UpEnabled(gun, u) ? UpLevel(gun, u) : 0;
+    public static int UpPrice(int gun, UpgradeKind u)
+    {
+        int next = UpLevel(gun, u) + 1;
+        float baseP = u == UpgradeKind.DoubleShot ? 900f : u == UpgradeKind.Overdrive ? 260f : 200f;
+        return Mathf.RoundToInt(baseP * (1f + gun * 0.25f) * next / 10f) * 10;
+    }
+    public static bool BuyUp(int gun, UpgradeKind u, bool free)
+    {
+        if (!Progress.Owned(gun) || UpLevel(gun, u) >= MaxLevel(u)) return false;
+        int price = UpPrice(gun, u);
+        if (!free && Progress.Gold < price) return false;
+        if (!free) Progress.Gold -= price;
+        PlayerPrefs.SetInt("up_" + Guns.Get(gun).key + "_" + u, UpLevel(gun, u) + 1); PlayerPrefs.Save();
+        return true;
+    }
+}
