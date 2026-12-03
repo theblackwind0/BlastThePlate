@@ -4,7 +4,7 @@ using UnityEngine;
 public class Sfx : MonoBehaviour
 {
     AudioSource src, beamSrc, musicSrc;
-    public AudioClip click, pop, perfect, blast, morph, win, lose;
+    public AudioClip click, pop, perfect, blast, morph, win, lose, zap, weld;
     const int SR = 44100;
 
     /// <summary>Volume settings (0..1), saved in PlayerPrefs.</summary>
@@ -72,6 +72,15 @@ public class Sfx : MonoBehaviour
             float lt = t - idx * 0.14f;
             return Mathf.Sin(2 * Mathf.PI * notes[idx] * t) * 0.6f * Mathf.Exp(-lt * (idx == 3 ? 4 : 9));
         });
+        // fighter bot shot: a short falling laser 'pew'
+        zap = Make("zap", 0.22f, t =>
+        {
+            float f = Mathf.Lerp(1400, 300, t / 0.22f);
+            return (Mathf.Sign(Mathf.Sin(2 * Mathf.PI * f * t)) * 0.35f + Mathf.Sin(2 * Mathf.PI * f * 0.5f * t) * 0.4f) * Mathf.Exp(-t * 9);
+        });
+        // worker welding: a crackly little tick
+        var wr = new System.Random(9);
+        weld = Make("weld", 0.08f, t => ((float)wr.NextDouble() * 2 - 1) * Mathf.Exp(-t * 50) * 0.7f + Mathf.Sin(2 * Mathf.PI * 2200 * t) * Mathf.Exp(-t * 80) * 0.3f);
         musicSrc = gameObject.AddComponent<AudioSource>();
         musicSrc.clip = MakeMusic();
         musicSrc.loop = true;

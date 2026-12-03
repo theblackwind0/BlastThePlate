@@ -210,6 +210,9 @@ public class SkinDef { public string key; public Color a, b; public int price, r
 
 public enum UpgradeKind { Power, Width, Speed, Overdrive, DoubleShot }
 
+/// <summary>An outfit the alien pilot wears (index 0 = its original look).</summary>
+public class OutfitDef { public string key; public Color main, trim; public int price, reqLevel, style; }
+
 /// <summary>Characters, gun skins and per-gun upgrades bought with gold.</summary>
 public static class Cosmetics
 {
@@ -236,6 +239,31 @@ public static class Cosmetics
         new SkinDef { key = "varak", a = C(200, 150, 30), b = C(255, 235, 140), price = 1800, reqLevel = 10, pattern = 6 },
         new SkinDef { key = "nebula", a = C(60, 20, 110), b = C(255, 120, 220), price = 2600, reqLevel = 12, pattern = 7 },
     };
+
+    public static readonly OutfitDef[] Outfits =
+    {
+        new OutfitDef { key = "orijinal", main = C(255, 255, 255), trim = C(255, 255, 255), price = 0, reqLevel = 1, style = 0 },
+        new OutfitDef { key = "astronot", main = C(240, 244, 250), trim = C(255, 140, 40), price = 300, reqLevel = 1, style = 1 },
+        new OutfitDef { key = "kahraman", main = C(40, 90, 220), trim = C(230, 40, 50), price = 450, reqLevel = 2, style = 2 },
+        new OutfitDef { key = "ninja", main = C(30, 30, 40), trim = C(220, 40, 50), price = 600, reqLevel = 3, style = 3 },
+        new OutfitDef { key = "korsan", main = C(240, 240, 240), trim = C(200, 30, 40), price = 800, reqLevel = 4, style = 4 },
+        new OutfitDef { key = "kovboy", main = C(140, 85, 40), trim = C(90, 55, 25), price = 1000, reqLevel = 5, style = 5 },
+        new OutfitDef { key = "bilim", main = C(250, 250, 250), trim = C(80, 200, 255), price = 1300, reqLevel = 7, style = 6 },
+        new OutfitDef { key = "smokin", main = C(25, 25, 35), trim = C(220, 30, 50), price = 1700, reqLevel = 9, style = 7 },
+        new OutfitDef { key = "viking", main = C(150, 155, 170), trim = C(245, 235, 210), price = 2200, reqLevel = 11, style = 8 },
+    };
+
+    public static bool OutfitOwned(int i) => i == 0 || PlayerPrefs.GetInt("of_own_" + Outfits[i].key, 0) == 1;
+    public static int OutfitEquipped { get { int i = PlayerPrefs.GetInt("of_eq", 0); return i >= 0 && i < Outfits.Length && OutfitOwned(i) ? i : 0; } }
+    public static void EquipOutfit(int i) { if (OutfitOwned(i)) { PlayerPrefs.SetInt("of_eq", i); PlayerPrefs.Save(); } }
+    public static bool CanBuyOutfit(int i) => !OutfitOwned(i) && Progress.Level >= Outfits[i].reqLevel && Progress.Gold >= Outfits[i].price;
+    public static bool BuyOutfit(int i, bool free)
+    {
+        if (OutfitOwned(i) || (!free && !CanBuyOutfit(i))) return false;
+        if (!free) Progress.Gold -= Outfits[i].price;
+        PlayerPrefs.SetInt("of_own_" + Outfits[i].key, 1); PlayerPrefs.Save();
+        return true;
+    }
 
     public static readonly UpgradeKind[] Upgrades = { UpgradeKind.Power, UpgradeKind.Width, UpgradeKind.Speed, UpgradeKind.Overdrive, UpgradeKind.DoubleShot };
     public static int MaxLevel(UpgradeKind u) => u == UpgradeKind.DoubleShot ? 1 : u == UpgradeKind.Overdrive ? 2 : 3;

@@ -147,6 +147,10 @@ public class Game : MonoBehaviour
     {
         Loc.Init();
         AudioListener.volume = PlayerPrefs.GetInt("sound", 1) == 1 ? 1f : 0f;
+        // automated test runs (batch mode, screenshot tours) stay completely silent
+        foreach (var arg in System.Environment.GetCommandLineArgs())
+            if (arg == "-autotour" || arg == "-autoshot" || arg == "-mute") { AudioListener.volume = 0f; AudioListener.pause = true; }
+        if (Application.isBatchMode) { AudioListener.volume = 0f; AudioListener.pause = true; }
         Haptics.Enabled = PlayerPrefs.GetInt("vibration", 1) == 1;
         Application.targetFrameRate = 60;
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
@@ -2421,10 +2425,12 @@ public class Game : MonoBehaviour
     /// 2D skin painted on the barrel.</summary>
     void ApplyUpgradesAndSkin()
     {
-        upDmg = 1f + 0.15f * Cosmetics.UpActive(gunIndex, UpgradeKind.Power);
-        upWidth = 1f + 0.1f * Cosmetics.UpActive(gunIndex, UpgradeKind.Width);
-        upSpeed = 1f + 0.1f * Cosmetics.UpActive(gunIndex, UpgradeKind.Speed);
-        doubleShot = Cosmetics.UpActive(gunIndex, UpgradeKind.DoubleShot) > 0;
+        // upgrades count in Blast only; skins and the pilot's look apply to both modes
+        bool blast = !Craft;
+        upDmg = blast ? 1f + 0.15f * Cosmetics.UpActive(gunIndex, UpgradeKind.Power) : 1f;
+        upWidth = blast ? 1f + 0.1f * Cosmetics.UpActive(gunIndex, UpgradeKind.Width) : 1f;
+        upSpeed = blast ? 1f + 0.1f * Cosmetics.UpActive(gunIndex, UpgradeKind.Speed) : 1f;
+        doubleShot = blast && Cosmetics.UpActive(gunIndex, UpgradeKind.DoubleShot) > 0;
         int skin = Cosmetics.SkinOn(gunIndex);
         if (skinDecal == null)
         {
@@ -2453,7 +2459,7 @@ public class Game : MonoBehaviour
     int charHp, charMaxHp = 3;
     float charFlash, charFace = 1f;
     Vector2 charPos;
-    const float CharSize = 1.15f;
+    const float CharSize = 2.4f; // the pilot towers over the gun it operates
 
     void SetupCharacterForLevel()
     {
@@ -2471,7 +2477,7 @@ public class Game : MonoBehaviour
             mb.Circle(Vector2.zero, 0.5f, 20, new Color(0, 0, 0, 0.35f), new Color(0, 0, 0, 0f));
             mb.Apply(charShadow.mesh);
         }
-        character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(Cosmetics.CharEquipped);
+        character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(Cosmetics.CharEquipped, Cosmetics.OutfitEquipped);
         charMaxHp = 3;
         charHp = charMaxHp;
         charFlash = 0f;
@@ -2483,32 +2489,74 @@ public class Game : MonoBehaviour
     void PlaceCharacter(float dt)
     {
         if (character == null) return;
-        bool show = state == GameState.Playing || state == GameState.Paused || state == GameState.Menu;
+        bool show = state == GameState.Playing || state == GameState.Paused;
         character.go.SetActive(show); charShadow.go.SetActive(show);
         if (!show) return;
+        float step = Mathf.Max(dt, 0.016f);
         Vector2 dir = new Vector2(Mathf.Cos(gunAngle * Mathf.Deg2Rad), Mathf.Sin(gunAngle * Mathf.Deg2Rad));
-        Vector2 behind = gunPos - dir * 0.95f * GunScale + new Vector2(0, 0.25f);
-        charPos = Vector2.Lerp(charPos == Vector2.zero ? behind : charPos, behind, Mathf.Clamp01(Mathf.Max(dt, 0.016f) * 12f));
-        float bob = Mathf.Sin(Time.time * 4f) * 0.04f;
+        // stands right behind the gun like a turret operator: head and shoulders above the base,
+        // the gun (drawn in front) in its hands
+        Vector2 behind = gunPos + new Vector2(-dir.x * 0.25f, 1.0f);
+        charPos = Vector2.Lerp(charPos == Vector2.zero ? behind : charPos, behind, Mathf.Clamp01(step * 12f));
+        charKnock = Vector2.Lerp(charKnock, Vector2.zero, Mathf.Clamp01(step * 8f));
         if (Mathf.Abs(dir.x) > 0.2f) charFace = Mathf.Sign(dir.x);
-        character.tr.position = new Vector3(charPos.x, charPos.y + bob, GunZ - 0.3f);
-        character.tr.rotation = Quaternion.Euler(Tilt, 0, 0);
-        character.tr.localScale = new Vector3(CharSize * charFace, CharSize, 1f);
-        charShadow.tr.position = new Vector3(charPos.x, charPos.y - CharSize * 0.45f, GunZ + 0.35f);
-        charShadow.tr.localScale = new Vector3(0.9f, 0.3f, 1f);
-        charFlash = Mathf.Max(0f, charFlash - Mathf.Max(dt, 0.016f));
-        character.mr.sharedMaterial.color = charFlash > 0f && Mathf.Repeat(Time.time * 16f, 1f) < 0.5f ? new Color(1f, 0.3f, 0.3f, 0.6f) : Color.white;
+        // idle life: a gentle hover and a soft squash-and-stretch breath
+        float t = Time.time;
+        float bob = Mathf.Sin(t * 4f) * 0.04f;
+        float breathe = 1f + Mathf.Sin(t * 3f) * 0.03f;
+        Vector2 p = charPos + charKnock;
+        character.tr.position = new Vector3(p.x, p.y + bob, GunZ + 0.45f);
+        character.tr.rotation = Quaternion.Euler(Tilt, 0, Mathf.Sin(t * 2.3f) * 4f + charKnock.x * -25f);
+        character.tr.localScale = new Vector3(CharSize * charFace * (2f - breathe), CharSize * breathe, 1f);
+        charShadow.tr.position = new Vector3(p.x, p.y - CharSize * 0.42f, GunZ + 0.5f);
+        charShadow.tr.localScale = new Vector3(1.5f - bob, 0.45f, 1f);
+        charFlash = Mathf.Max(0f, charFlash - step);
+        character.mr.sharedMaterial.color = charFlash > 0f && Mathf.Repeat(t * 14f, 1f) < 0.5f ? new Color(1f, 0.45f, 0.45f, 0.55f) : Color.white;
     }
+
+    Vector2 charKnock;
 
     // ------------------------------------------------------------------ worker bots (Blast)
 
-    // From level 5, little worker robots ride on the falling piece and slowly weld back the
-    // excess the player has cut away. Hitting one with the beam knocks it out for a while.
-    class Worker { public MeshObj m; public Vector2 local, target; public float weld, stun; public bool hasTarget; }
+    // From level 5, little worker robots ride on the falling piece and weld back the excess the
+    // player has cut away. Hitting one with the beam knocks it out for a while, and they always
+    // jump off shortly before the piece lands, so a last-moment weld never costs a life.
+    class Worker { public MeshObj m; public Vector2 local, target, aimLocal; public float weld, stun; public bool hasTarget, gone; }
     readonly List<Worker> workers = new List<Worker>();
+    MeshObj weldBeam;
+    readonly MeshBuilder weldMb = new MeshBuilder();
 
     static int WorkersFor(int L) => L < 5 ? 0 : L < 20 ? 1 : 2;
-    static int FightersFor(int L) => L <= 15 ? 0 : L < 30 ? 1 : 2; // with workers never more than 4 bots
+    static int FightersFor(int L) => L <= 15 ? 0 : L < 30 ? 1 : 2; // never more than 4 bots in all
+
+    Mesh workerMesh, fighterMesh;
+
+    /// <summary>A hovering mini beam gun: a round base and a short barrel along +X (the bots
+    /// are only beam guns, no characters).</summary>
+    static Mesh BotGunMesh(Color body, Color dark, Color glow, bool twin, float scale)
+    {
+        var mb = new MeshBuilder();
+        mb.Extrude(MeshBuilder.CirclePts(Vector2.zero, 0.3f * scale, 22), Vector2.zero, -0.08f, 0.12f, body, dark);
+        mb.Extrude(MeshBuilder.CirclePts(Vector2.zero, 0.17f * scale, 18), Vector2.zero, -0.12f, -0.08f, Color.Lerp(body, Color.white, 0.4f), body);
+        if (twin)
+        {
+            mb.Extrude(Rect(0.05f * scale, 0.05f * scale, 0.62f * scale, 0.14f * scale), new Vector2(0.33f * scale, 0.095f * scale), -0.17f, -0.02f, Color.Lerp(body, Color.white, 0.25f), dark);
+            mb.Extrude(Rect(0.05f * scale, -0.14f * scale, 0.62f * scale, -0.05f * scale), new Vector2(0.33f * scale, -0.095f * scale), -0.17f, -0.02f, Color.Lerp(body, Color.white, 0.25f), dark);
+        }
+        else mb.Extrude(Rect(0.05f * scale, -0.07f * scale, 0.62f * scale, 0.07f * scale), new Vector2(0.33f * scale, 0f), -0.17f, -0.02f, Color.Lerp(body, Color.white, 0.25f), dark);
+        mb.Extrude(Rect(0.56f * scale, -0.13f * scale, 0.66f * scale, 0.13f * scale), new Vector2(0.61f * scale, 0f), -0.18f, -0.02f, dark, dark);
+        mb.z = -0.13f;
+        mb.Circle(Vector2.zero, 0.08f * scale, 12, Color.white, glow);
+        var m = new Mesh { name = "BotGun" };
+        mb.Apply(m);
+        return m;
+    }
+
+    Mesh WorkerMesh()
+    {
+        if (workerMesh == null) workerMesh = BotGunMesh(new Color(1f, 0.78f, 0.2f), new Color(0.35f, 0.25f, 0.12f), new Color(1f, 0.6f, 0.2f), false, 0.8f);
+        return workerMesh;
+    }
 
     void ResetWorkers()
     {
@@ -2516,73 +2564,97 @@ public class Game : MonoBehaviour
         while (workers.Count < n)
         {
             var w = new Worker { m = new MeshObj("Worker", litMat, 32) };
-            var mb = new MeshBuilder();
-            Color body = new Color(1f, 0.78f, 0.2f), dark = new Color(0.35f, 0.25f, 0.1f);
-            mb.Extrude(Rect(-0.16f, -0.14f, 0.16f, 0.14f), Vector2.zero, -0.08f, 0.08f, body, dark);
-            mb.Extrude(Rect(-0.04f, 0.14f, 0.04f, 0.3f), new Vector2(0, 0.22f), -0.06f, 0.05f, dark, dark);
-            mb.z = -0.09f;
-            mb.Circle(new Vector2(-0.07f, 0.03f), 0.04f, 8, Color.black, Color.black);
-            mb.Circle(new Vector2(0.07f, 0.03f), 0.04f, 8, Color.black, Color.black);
-            mb.Circle(new Vector2(0, 0.32f), 0.05f, 8, new Color(1f, 0.3f, 0.2f), new Color(1f, 0.3f, 0.2f));
-            mb.Apply(w.m.mesh);
+            w.m.go.GetComponent<MeshFilter>().sharedMesh = WorkerMesh();
             workers.Add(w);
         }
         for (int i = 0; i < workers.Count; i++)
         {
             var w = workers[i];
-            bool on = i < n;
             w.m.go.SetActive(false);
-            w.hasTarget = false; w.stun = 0f; w.weld = 0f;
-            w.local = new Vector2(i == 0 ? -1f : 1f, -0.6f);
-            if (!on) w.m.go.SetActive(false);
+            w.hasTarget = false; w.stun = 0f; w.weld = 0f; w.gone = false;
+            // they drop in from above the piece
+            w.local = new Vector2(i == 0 ? -0.6f : 0.6f, 2.5f);
         }
+        if (weldBeam != null) weldBeam.go.SetActive(false);
     }
 
     void UpdateWorkers(float dt)
     {
         int n = Craft ? 0 : WorkersFor(level);
+        if (weldBeam == null) weldBeam = new MeshObj("WeldBeam", mat, 31);
+        weldMb.Clear();
+        bool anyWeld = false;
+        float timeLeft = curSpeed > 0.01f ? (shapePos.y - moldY) / curSpeed : 0f;
         for (int i = 0; i < workers.Count; i++)
         {
             var w = workers[i];
-            if (i >= n || !shapeActive || jokerPiece) { w.m.go.SetActive(false); continue; }
+            if (i >= n || !shapeActive || jokerPiece || w.gone) { w.m.go.SetActive(false); continue; }
+            if (timeLeft < 1.3f)
+            {
+                // jump off before the piece lands
+                w.gone = true;
+                Vector2 wp0 = piece.tr.TransformPoint(w.local);
+                for (int q = 0; q < 16; q++) Emit(wp0, Random.insideUnitCircle * 2.5f + Vector2.up, new Color(1f, 0.85f, 0.35f), 0.06f, 0.5f);
+                w.m.go.SetActive(false);
+                continue;
+            }
             w.m.go.SetActive(true);
             float k = Mathf.Clamp01((level - 5) / 45f);
-            float speed = Mathf.Lerp(0.9f, 1.4f, k);          // only a little faster on later levels
-            float weldTime = Mathf.Lerp(0.34f, 0.22f, k);     // seconds per welded cell
+            float speed = Mathf.Lerp(0.9f, 1.35f, k);      // only a little faster on later levels
+            float weldTime = Mathf.Lerp(0.36f, 0.25f, k);  // seconds per welded spot
             if (w.stun > 0f)
             {
                 w.stun -= dt;
-                w.local += Vector2.down * dt * 0.6f;
+                w.local += Vector2.down * dt * 0.5f;
                 PlaceWorker(w, true);
+                if (Random.value < 0.2f) Emit(piece.tr.TransformPoint(w.local) + Vector3.up * 0.3f, Random.insideUnitCircle * 0.6f, new Color(0.7f, 0.9f, 1f), 0.04f, 0.3f);
                 continue;
             }
-            // pick a cut-away excess cell (next to remaining material) to rebuild
             if (!w.hasTarget || piece.SolidAt(w.target))
                 w.hasTarget = piece.FindRestorable(w.local, out w.target);
             if (w.hasTarget)
             {
-                w.local = Vector2.MoveTowards(w.local, w.target, speed * dt);
-                if ((w.local - w.target).magnitude < 0.12f)
+                // hover a little off the edge and aim the repair beam at the gap
+                Vector2 off = (w.target - Vector2.zero).sqrMagnitude > 0.001f ? w.target.normalized * 0.55f : Vector2.up * 0.55f;
+                w.aimLocal = w.target;
+                w.local = Vector2.MoveTowards(w.local, w.target + off, speed * dt);
+                bool close = (w.local - (w.target + off)).magnitude < 0.08f;
+                if (close)
                 {
                     w.weld += dt;
-                    if (Random.value < 0.4f) Emit(piece.tr.TransformPoint(w.target), Random.insideUnitCircle * 1.5f, new Color(1f, 0.85f, 0.4f), 0.04f, 0.2f);
+                    anyWeld = true;
+                    // welding flame from the torch to the cell being rebuilt
+                    Vector2 a = piece.tr.TransformPoint(w.local + (w.target - w.local).normalized * 0.5f);
+                    Vector2 b = piece.tr.TransformPoint(w.target);
+                    Vector2 d = b - a; float len = Mathf.Max(0.02f, d.magnitude); d /= len;
+                    Ribbon(weldMb, a, d, new Vector2(-d.y, d.x), len, 6, q => 0f, q => 0.09f, q => new Color(1f, 0.7f, 0.2f, 0.4f));
+                    Ribbon(weldMb, a, d, new Vector2(-d.y, d.x), len, 6, q => 0f, q => 0.025f + 0.012f * Mathf.Sin(Time.time * 60f), q => new Color(1f, 0.95f, 0.7f));
+                    if (Random.value < 0.5f) Emit(b, Random.insideUnitCircle * 1.6f + Vector2.up * 0.5f, new Color(1f, Random.Range(0.6f, 0.95f), 0.3f), 0.035f, 0.25f);
                     if (w.weld >= weldTime)
                     {
                         w.weld = 0f;
-                        if (piece.Restore(w.target)) w.hasTarget = piece.FindRestorable(w.local, out w.target);
+                        if (piece.Restore(w.target))
+                        {
+                            if (Random.value < 0.35f) sfx.Play(sfx.weld, 0.25f);
+                            w.hasTarget = piece.FindRestorable(w.local, out w.target);
+                        }
                     }
                 }
             }
             PlaceWorker(w, false);
         }
+        weldBeam.go.SetActive(anyWeld);
+        if (anyWeld) { weldMb.Apply(weldBeam.mesh); weldBeam.tr.position = new Vector3(0, 0, PieceZ - 0.3f); }
     }
 
     void PlaceWorker(Worker w, bool stunned)
     {
         Vector3 wp = piece.tr.TransformPoint(w.local);
-        w.m.tr.position = new Vector3(wp.x, wp.y, PieceZ - 0.25f);
-        w.m.tr.rotation = Quaternion.Euler(0, 0, stunned ? Time.time * 600f : Mathf.Sin(Time.time * 10f + w.local.x) * 8f);
-        w.m.tr.localScale = Vector3.one * 1.3f;
+        w.m.tr.position = new Vector3(wp.x, wp.y + Mathf.Sin(Time.time * 5f + w.local.x) * 0.04f, PieceZ - 0.25f);
+        Vector2 look = w.hasTarget ? w.aimLocal - w.local : Vector2.down;
+        float ang = Mathf.Atan2(look.y, look.x) * Mathf.Rad2Deg;
+        w.m.tr.rotation = Quaternion.Euler(0, 0, stunned ? Time.time * 600f : ang);
+        w.m.tr.localScale = Vector3.one * 1.25f;
     }
 
     /// <summary>The player's beam knocks out a worker it passes near.</summary>
@@ -2594,112 +2666,192 @@ public class Game : MonoBehaviour
             Vector2 wp = piece.tr.TransformPoint(w.local);
             Vector2 ab = end - tip;
             float t = Mathf.Clamp01(Vector2.Dot(wp - tip, ab) / Mathf.Max(0.0001f, ab.sqrMagnitude));
-            if ((wp - (tip + ab * t)).magnitude < 0.3f)
+            if ((wp - (tip + ab * t)).magnitude < 0.32f)
             {
                 w.stun = 2.5f;
                 w.hasTarget = false;
                 sfx.Play(sfx.pop, 0.5f);
-                for (int q = 0; q < 12; q++) Emit(wp, Random.insideUnitCircle * 3f, new Color(1f, 0.8f, 0.2f), 0.06f, 0.4f);
+                Haptics.Pulse(20);
+                for (int q = 0; q < 14; q++) Emit(wp, Random.insideUnitCircle * 3f, new Color(1f, 0.8f, 0.2f), 0.06f, 0.4f);
             }
         }
     }
 
     // ------------------------------------------------------------------ fighter bots (Blast)
 
-    // After level 15, fighter drones hover around and shoot slow plasma balls at the alien pilot.
-    // Three hits and the pilot is down: the level is lost. Touch a fighter to shoot it down.
-    class Fighter { public MeshObj m; public Vector2 pos, home; public float hp, cooldown, respawn; public bool alive; }
-    class Shot { public MeshObj m; public Vector2 pos, vel; }
+    // After level 15, enemy beam guns hover at the sides and shoot beams at the alien pilot. Each
+    // shot is announced: a thin red aiming line locks on for a moment, then the beam fires along
+    // it. Move the gun (and the pilot with it) off the line to dodge. Three hits and the pilot is
+    // down. Stronger fighters on later levels fire thicker, twin beams. Touch a fighter to shoot
+    // it down; it comes back a few seconds later.
+    class Fighter
+    {
+        public MeshObj m, beam; public Vector2 pos, home, lockFrom, lockDir; public float hp, cooldown, respawn, hitFlash, fireT, angle;
+        public bool alive, locked, twin;
+    }
     readonly List<Fighter> fighters = new List<Fighter>();
-    readonly List<Shot> shots = new List<Shot>();
     readonly HashSet<int> fighterTouches = new HashSet<int>();
+    readonly MeshBuilder fighterMb = new MeshBuilder();
     Vector2 fighterAimScreen;
+    float charInvuln;
+    const float LockTime = 0.75f, FireTime = 0.3f;
+
+    /// <summary>Fighter tier: twin, thicker beams from level 30.</summary>
+    bool FighterTwin => level >= 30;
 
     void SetupFightersForLevel()
     {
         int n = Craft ? 0 : FightersFor(level);
-        foreach (var sh in shots) Destroy(sh.m.go);
-        shots.Clear();
+        charInvuln = 0f;
         while (fighters.Count < n)
-        {
-            var f = new Fighter { m = new MeshObj("Fighter", litMat, 32) };
-            var mb = new MeshBuilder();
-            Color red = new Color(0.95f, 0.25f, 0.3f), dark = new Color(0.3f, 0.08f, 0.12f);
-            mb.Extrude(new List<Vector2> { new Vector2(0, -0.32f), new Vector2(0.38f, 0.05f), new Vector2(0.2f, 0.2f), new Vector2(-0.2f, 0.2f), new Vector2(-0.38f, 0.05f) }, Vector2.zero, -0.1f, 0.1f, red, dark);
-            mb.z = -0.11f;
-            mb.Circle(new Vector2(0, 0.02f), 0.09f, 12, new Color(1f, 0.95f, 0.5f), new Color(1f, 0.5f, 0.2f));
-            mb.Apply(f.m.mesh);
-            fighters.Add(f);
-        }
+            fighters.Add(new Fighter { m = new MeshObj("Fighter", litMat, 32), beam = new MeshObj("FighterBeam", mat, 34) });
         for (int i = 0; i < fighters.Count; i++)
         {
             var f = fighters[i];
             f.alive = i < n;
+            f.twin = FighterTwin;
+            f.m.go.GetComponent<MeshFilter>().sharedMesh = FighterMesh(f.twin);
             f.m.go.SetActive(false);
+            f.beam.go.SetActive(false);
             f.home = new Vector2((i % 2 == 0 ? -1f : 1f) * Mathf.Max(1.2f, halfW - 1.4f), Mathf.Lerp(plateTop + 2.2f, screenTopY - 1.2f, 0.4f + 0.3f * (i / 2)));
-            f.pos = f.home + Vector2.up * 4f;
-            f.hp = 1f; f.cooldown = 2.5f + i; f.respawn = 0f;
+            f.pos = f.home + Vector2.up * 4f;   // they fly in from above
+            f.hp = 1f; f.cooldown = 3f + i * 1.4f; f.respawn = 0f; f.hitFlash = 0f; f.locked = false; f.fireT = 0f;
+            f.angle = -90f;
         }
+        int hintLevel = WorkersFor(level) > 0 && PlayerPrefs.GetInt("hint_workers", 0) == 0 ? 1 : n > 0 && PlayerPrefs.GetInt("hint_fighters", 0) == 0 ? 2 : 0;
+        if (!Craft && hintLevel > 0) StartCoroutine(BotHint(hintLevel == 2));
+    }
+
+    Mesh fighterTwinMesh;
+
+    Mesh FighterMesh(bool twin)
+    {
+        if (twin) return fighterTwinMesh != null ? fighterTwinMesh : (fighterTwinMesh = BotGunMesh(new Color(0.75f, 0.12f, 0.35f), new Color(0.22f, 0.04f, 0.1f), new Color(1f, 0.3f, 0.6f), true, 1.25f));
+        return fighterMesh != null ? fighterMesh : (fighterMesh = BotGunMesh(new Color(0.92f, 0.25f, 0.28f), new Color(0.28f, 0.07f, 0.1f), new Color(1f, 0.45f, 0.3f), false, 1.1f));
+    }
+
+    /// <summary>The first time a bot type shows up, a short banner explains how to deal with it.</summary>
+    IEnumerator BotHint(bool fightersHint)
+    {
+        yield return new WaitForSeconds(1.3f);
+        PlayerPrefs.SetInt(fightersHint ? "hint_fighters" : "hint_workers", 1);
+        ui.Banner(Loc.T(fightersHint ? "hint_fighters" : "hint_workers") + "\n<size=44>" + Loc.T(fightersHint ? "hint_fighters_sub" : "hint_workers_sub") + "</size>");
     }
 
     void UpdateFighters(float dt)
     {
         int n = Craft ? 0 : FightersFor(level);
         float k = Mathf.Clamp01((level - 16) / 34f);
+        charInvuln = Mathf.Max(0f, charInvuln - dt);
         for (int i = 0; i < fighters.Count; i++)
         {
             var f = fighters[i];
-            if (i >= n) { f.m.go.SetActive(false); continue; }
+            if (i >= n) { f.m.go.SetActive(false); f.beam.go.SetActive(false); continue; }
             if (!f.alive)
             {
-                f.m.go.SetActive(false);
+                f.m.go.SetActive(false); f.beam.go.SetActive(false);
                 f.respawn -= dt;
-                if (f.respawn <= 0f) { f.alive = true; f.hp = 1f; f.pos = f.home + Vector2.up * 4f; f.cooldown = 2f; }
+                if (f.respawn <= 0f) { f.alive = true; f.hp = 1f; f.pos = f.home + Vector2.up * 4f; f.cooldown = 2.5f; f.locked = false; f.fireT = 0f; }
                 continue;
             }
             f.m.go.SetActive(true);
+            f.hitFlash = Mathf.Max(0f, f.hitFlash - dt);
             Vector2 hover = f.home + new Vector2(Mathf.Sin(Time.time * 0.7f + i) * 0.8f, Mathf.Sin(Time.time * 1.1f + i * 2f) * 0.4f);
-            f.pos = Vector2.Lerp(f.pos, hover, Mathf.Clamp01(dt * 1.5f));
-            f.m.tr.position = new Vector3(f.pos.x, f.pos.y, GunZ + 0.05f);
+            if (!f.locked && f.fireT <= 0f) f.pos = Vector2.Lerp(f.pos, hover, Mathf.Clamp01(dt * 1.5f));
             Vector2 toChar = charPos - f.pos;
-            f.m.tr.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(toChar.y, toChar.x) * Mathf.Rad2Deg + 90f);
-            f.m.tr.localScale = Vector3.one * 1.3f;
+            float want = Mathf.Atan2(toChar.y, toChar.x) * Mathf.Rad2Deg;
+            if (!f.locked && f.fireT <= 0f) f.angle = Mathf.LerpAngle(f.angle, want, Mathf.Clamp01(dt * 6f));
             f.cooldown -= dt;
-            if (f.cooldown <= 0f && state == GameState.Playing)
+
+            // 1) lock on: the aim freezes and a thin red line shows where the beam will go
+            if (!f.locked && f.fireT <= 0f && f.cooldown <= LockTime && state == GameState.Playing)
             {
-                // a bit faster and more often on later levels, never a bullet storm
-                f.cooldown = Mathf.Lerp(3.6f, 2.7f, k) + Random.Range(0f, 0.8f);
-                var sh = new Shot { m = new MeshObj("Shot", mat, 34), pos = f.pos, vel = toChar.normalized * Mathf.Lerp(2.4f, 3.3f, k) };
-                var mb = new MeshBuilder();
-                mb.Circle(Vector2.zero, 0.16f, 14, new Color(1f, 0.9f, 0.6f), new Color(1f, 0.2f, 0.3f, 0.2f));
-                mb.Apply(sh.m.mesh);
-                shots.Add(sh);
-                sfx.Play(sfx.click, 0.4f);
+                f.locked = true;
+                f.lockFrom = f.pos;
+                f.lockDir = toChar.sqrMagnitude > 0.001f ? toChar.normalized : Vector2.down;
+                f.angle = Mathf.Atan2(f.lockDir.y, f.lockDir.x) * Mathf.Rad2Deg;
+                sfx.Play(sfx.click, 0.35f);
+            }
+            // 2) fire along the locked line
+            if (f.locked && f.cooldown <= 0f)
+            {
+                f.locked = false;
+                f.fireT = FireTime;
+                f.cooldown = Mathf.Lerp(4.2f, 3.2f, k) + Random.Range(0f, 0.8f); // a bit more often later, never a storm
+                sfx.Play(sfx.zap, 0.6f);
+                shake = Mathf.Max(shake, 0.05f);
+            }
+            float width = (f.twin ? 0.16f : 0.12f) * Mathf.Lerp(1f, 1.3f, k);
+            DrawFighter(f, width);
+            if (f.fireT > 0f)
+            {
+                f.fireT -= dt;
+                if (charInvuln <= 0f && OnFighterBeam(f, charPos, width + 0.42f)) CharacterHit(f.lockDir);
             }
         }
-        for (int i = shots.Count - 1; i >= 0; i--)
+    }
+
+    float BeamLen(Fighter f) => (halfW + Mathf.Abs(screenTopY) + 12f);
+
+    bool OnFighterBeam(Fighter f, Vector2 p, float hitWidth)
+    {
+        Vector2 perp = new Vector2(-f.lockDir.y, f.lockDir.x);
+        foreach (float o in f.twin ? new[] { -0.17f, 0.17f } : new[] { 0f })
         {
-            var sh = shots[i];
-            sh.pos += sh.vel * dt;
-            sh.m.tr.position = new Vector3(sh.pos.x, sh.pos.y, GunZ - 0.4f);
-            sh.m.tr.localScale = Vector3.one * (1f + 0.15f * Mathf.Sin(Time.time * 20f));
-            if (Random.value < 0.3f) Emit(sh.pos, -sh.vel * 0.2f + Random.insideUnitCircle * 0.3f, new Color(1f, 0.4f, 0.4f), 0.05f, 0.25f);
-            bool hit = (sh.pos - charPos).magnitude < 0.38f;
-            bool gone = Mathf.Abs(sh.pos.x) > halfW + 2f || sh.pos.y < screenBottomY - 1f || sh.pos.y > screenTopY + 3f;
-            if (hit) CharacterHit();
-            if (hit || gone) { Destroy(sh.m.go); shots.RemoveAt(i); }
+            Vector2 a = f.lockFrom + perp * o;
+            float t = Vector2.Dot(p - a, f.lockDir);
+            if (t < 0f) continue;
+            if (Mathf.Abs(Vector2.Dot(p - a, perp)) < hitWidth) return true;
         }
+        return false;
+    }
+
+    void DrawFighter(Fighter f, float width)
+    {
+        f.m.tr.position = new Vector3(f.pos.x + (f.hitFlash > 0f ? Random.Range(-0.05f, 0.05f) : 0f), f.pos.y, GunZ + 0.05f);
+        f.m.tr.rotation = Quaternion.Euler(0, 0, f.angle);
+        float pulse = f.locked ? 1f + 0.12f * Mathf.Sin(Time.time * 40f) : 1f;
+        f.m.tr.localScale = Vector3.one * 1.25f * pulse;
+        bool show = f.locked || f.fireT > 0f;
+        f.beam.go.SetActive(show);
+        if (!show) return;
+        var mb = fighterMb;
+        mb.Clear();
+        Vector2 dir = f.lockDir, perp = new Vector2(-dir.y, dir.x);
+        float len = BeamLen(f);
+        float muzzle = 0.8f;
+        foreach (float o in f.twin ? new[] { -0.17f, 0.17f } : new[] { 0f })
+        {
+            Vector2 a = f.lockFrom + dir * muzzle + perp * o;
+            if (f.locked)
+            {
+                // aiming line: thin, dashed, getting brighter as the shot comes
+                float urgency = 1f - Mathf.Clamp01(f.cooldown / LockTime);
+                Ribbon(mb, a, dir, perp, len, Mathf.CeilToInt(len / 0.18f), q => 0f,
+                    q => Mathf.Repeat(q * len * 3f - Time.time * 8f, 1f) < 0.55f ? 0.025f : 0.004f, q => new Color(1f, 0.25f, 0.3f, 0.35f + 0.5f * urgency));
+            }
+            else
+            {
+                float fade = Mathf.Clamp01(f.fireT / FireTime);
+                Ribbon(mb, a, dir, perp, len, 24, q => 0f, q => width * 2.2f, q => new Color(1f, 0.2f, 0.35f, 0.45f * fade));
+                Ribbon(mb, a, dir, perp, len, 24, q => 0f, q => width * 0.55f, q => new Color(1f, 0.85f, 0.85f, fade));
+            }
+        }
+        mb.Apply(f.beam.mesh);
+        f.beam.tr.position = new Vector3(0, 0, GunZ - 0.5f);
+        if (f.fireT > 0f && Random.value < 0.6f) Emit(f.lockFrom + dir * muzzle, Random.insideUnitCircle * 2f, new Color(1f, 0.5f, 0.5f), 0.06f, 0.2f);
     }
 
     int FighterAt(Vector2 screen)
     {
         Vector2 w = ScreenToPlane(screen, GunZ);
         for (int i = 0; i < fighters.Count; i++)
-            if (fighters[i].alive && fighters[i].m.go.activeSelf && (fighters[i].pos - w).magnitude < 0.7f) return i;
+            if (fighters[i].alive && fighters[i].m.go.activeSelf && (fighters[i].pos - w).magnitude < 0.8f) return i;
         return -1;
     }
 
-    /// <summary>The gun turns on a fighter the player touches; 0.8 s of beam brings it down.</summary>
+    /// <summary>The gun turns on a fighter the player touches; 0.8 s of beam (1.2 s for the
+    /// stronger twin ones) brings it down.</summary>
     void ShootFighter(float dt, int fi)
     {
         var f = fighters[fi];
@@ -2714,38 +2866,45 @@ public class Game : MonoBehaviour
         Vector2 dir = (aim - tip).normalized;
         SetBeam2Visible(false);
         DrawBeam(beamGlow, beamCore, impact, tip, aim, dir, 0.2f, BeamColor(false), true, 1f);
-        f.hp -= dt / 0.8f * upDmg;
+        f.hp -= dt / (f.twin ? 1.2f : 0.8f) * upDmg;
+        f.hitFlash = 0.1f;
         if (Random.value < 0.5f) Emit(f.pos, Random.insideUnitCircle * 2f, new Color(1f, 0.6f, 0.3f), 0.05f, 0.3f);
-        if (f.hp <= 0f)
-        {
-            f.alive = false;
-            f.respawn = 7f;
-            score += 25;
-            ui.UpdateHud(level, score, lives, combo);
-            sfx.Play(sfx.blast, 0.6f);
-            Haptics.Pulse(40);
-            for (int q = 0; q < 40; q++) Emit(f.pos, Random.insideUnitCircle * 5f, Color.Lerp(new Color(1f, 0.3f, 0.2f), new Color(1f, 0.9f, 0.4f), Random.value), Random.Range(0.06f, 0.18f), 0.8f);
-            ui.Popup("+25", new Vector3(f.pos.x, f.pos.y, GunZ), new Color(1f, 0.6f, 0.5f));
-        }
+        if (f.hp > 0f) return;
+        f.alive = false;
+        f.locked = false; f.fireT = 0f;
+        f.beam.go.SetActive(false);
+        f.respawn = 7f;
+        int pts = f.twin ? 40 : 25;
+        score += pts;
+        ui.UpdateHud(level, score, lives, combo);
+        RefreshLiveGold();
+        sfx.Play(sfx.blast, 0.6f);
+        Haptics.Pulse(40);
+        shake = Mathf.Max(shake, 0.15f);
+        for (int q = 0; q < 40; q++) Emit(f.pos, Random.insideUnitCircle * 5f, Color.Lerp(new Color(1f, 0.3f, 0.2f), new Color(1f, 0.9f, 0.4f), Random.value), Random.Range(0.06f, 0.18f), 0.8f);
+        ui.Popup("+" + pts, new Vector3(f.pos.x, f.pos.y, GunZ), new Color(1f, 0.6f, 0.5f));
+        StopBeam();
     }
 
     void HideEnemyBots()
     {
         foreach (var w in workers) if (w.m.go.activeSelf) w.m.go.SetActive(false);
-        foreach (var f in fighters) if (f.m.go.activeSelf) f.m.go.SetActive(false);
-        foreach (var sh in shots) Destroy(sh.m.go);
-        shots.Clear();
+        foreach (var f in fighters) { if (f.m.go.activeSelf) f.m.go.SetActive(false); if (f.beam.go.activeSelf) f.beam.go.SetActive(false); f.locked = false; f.fireT = 0f; }
+        if (weldBeam != null) weldBeam.go.SetActive(false);
     }
 
-    void CharacterHit()
+    void CharacterHit(Vector2 from)
     {
-        if (state != GameState.Playing) return;
+        if (state != GameState.Playing || charInvuln > 0f) return;
         charHp--;
-        charFlash = 0.8f;
+        charFlash = 1.2f;
+        charInvuln = 1.2f; // a short safety window after every hit
+        charKnock = from.normalized * 0.35f;
         shake = 0.3f;
         Haptics.Pulse(120);
         sfx.Play(sfx.blast, 0.7f);
         for (int q = 0; q < 24; q++) Emit(charPos, Random.insideUnitCircle * 3f, new Color(0.5f, 1f, 0.5f), 0.08f, 0.6f);
+        foreach (var f in fighters) { f.locked = false; f.fireT = 0f; if (f.cooldown < 1.5f) f.cooldown = 1.5f; }
         ui.SetCharHp(charHp, charMaxHp, true, Cosmetics.CharEquipped);
         if (charHp > 0) return;
         // the pilot is down: the level is lost
@@ -2981,7 +3140,21 @@ public class Game : MonoBehaviour
     {
         bool ok = true;
         if (!Cosmetics.CharOwned(i)) ok = Cosmetics.BuyChar(i, false) || (AdminBuild && Cosmetics.BuyChar(i, true));
-        if (ok) { Cosmetics.EquipChar(i); sfx.Play(sfx.perfect); if (character != null) character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(i); }
+        if (ok) { Cosmetics.EquipChar(i); sfx.Play(sfx.perfect); if (character != null) character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(i, Cosmetics.OutfitEquipped); }
+        else sfx.Play(sfx.click);
+        ui.RefreshShop();
+    }
+
+    public void OnOutfitAction(int i)
+    {
+        bool ok = true;
+        if (!Cosmetics.OutfitOwned(i)) ok = Cosmetics.BuyOutfit(i, false) || (AdminBuild && Cosmetics.BuyOutfit(i, true));
+        if (ok)
+        {
+            Cosmetics.EquipOutfit(i);
+            sfx.Play(sfx.perfect);
+            if (character != null) character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(Cosmetics.CharEquipped, i);
+        }
         else sfx.Play(sfx.click);
         ui.RefreshShop();
     }
@@ -3247,7 +3420,8 @@ public class Game : MonoBehaviour
         Cosmetics.BuySkin(0, true); Cosmetics.SetSkinOn(19, 0);
         Cosmetics.BuySkin(7, true); Cosmetics.SetSkinOn(20, 7);
         Cosmetics.BuyUp(19, UpgradeKind.DoubleShot, true); Cosmetics.BuyUp(19, UpgradeKind.Power, true);
-        if (character != null) character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(5);
+        Cosmetics.BuyOutfit(8, true); Cosmetics.EquipOutfit(8);
+        if (character != null) character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(5, 8);
         PlayerPrefs.SetInt("level", 21);
         PlayerPrefs.SetInt("craft_level", 17);
         ShowMenuUi();
@@ -3281,8 +3455,11 @@ public class Game : MonoBehaviour
         Capture(p + "_3market_char.png");
         ui.ShowShopTab(false, 3);
         yield return new WaitForSecondsRealtime(0.8f);
-        Capture(p + "_3market_skin.png");
+        Capture(p + "_3market_outfit.png");
         ui.ShowShopTab(false, 4);
+        yield return new WaitForSecondsRealtime(0.8f);
+        Capture(p + "_3market_skin.png");
+        ui.ShowShopTab(false, 5);
         yield return new WaitForSecondsRealtime(0.8f);
         Capture(p + "_3market_up.png");
         OnSettings();

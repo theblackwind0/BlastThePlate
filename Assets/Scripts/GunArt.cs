@@ -240,13 +240,116 @@ public static class GunArt
     static readonly Dictionary<int, Sprite> alienIcons = new Dictionary<int, Sprite>();
 
     /// <summary>Is a point (in a unit frame, head centre at 0,0.1) part of the alien, and which colour.</summary>
-    public static Color? AlienColor(int i, Vector2 p)
+    public static Color? AlienColor(int i, Vector2 p, int outfit = 0)
     {
         var c = Cosmetics.Chars[i];
-        Color body = c.body, dark = Color.Lerp(c.body, Color.black, 0.45f), acc = c.accent;
-        Color eye = new Color(0.08f, 0.06f, 0.15f), glint = Color.white;
         float hx = c.style == 1 ? 0.62f : 0.52f, hy = 0.44f;
         Vector2 h = new Vector2(p.x / hx, (p.y - 0.1f) / hy);
+        bool inHead = h.magnitude < 1f;
+        // outfit pieces worn on top (hats, eye patch, clothes) come first...
+        var front = OutfitFront(outfit, p, inHead, c.style == 2);
+        if (front.HasValue) return front;
+        var body0 = AlienBase(c, p, h, outfit);
+        if (body0.HasValue) return body0;
+        // ...and capes or backpacks show only around the figure
+        return OutfitBack(outfit, p);
+    }
+
+    static bool InTorso(Vector2 p) => new Vector2(p.x / 0.3f, (p.y + 0.5f) / 0.26f).magnitude < 1f;
+    static bool InArm(Vector2 p) => new Vector2((Mathf.Abs(p.x) - 0.34f) / 0.08f, (p.y + 0.5f) / 0.13f).magnitude < 1f;
+
+    /// <summary>Clothes and accessories drawn over the alien.</summary>
+    static Color? OutfitFront(int o, Vector2 p, bool inHead, bool octopus)
+    {
+        if (o <= 0) return null;
+        var d = Cosmetics.Outfits[o];
+        Color m = d.main, t = d.trim, shade = Color.Lerp(d.main, Color.black, 0.18f);
+        bool torso = InTorso(p), arm = InArm(p);
+        switch (d.style)
+        {
+            case 1: // astronaut suit
+                if (torso) return Mathf.Abs(p.y + 0.58f) < 0.035f ? t : (p - new Vector2(0.11f, -0.42f)).magnitude < 0.05f ? new Color(0.2f, 0.5f, 1f) : (p.x < -0.1f ? Color.Lerp(m, shade, 0.5f) : m);
+                if (arm) return m;
+                break;
+            case 2: // super hero: mask band behind the eyes, suit with an emblem
+                if (inHead && Mathf.Abs(p.y - 0.12f) < 0.09f && !IsEye(p, octopus)) return t;
+                if (torso) { Vector2 q = p - new Vector2(0, -0.47f); return Mathf.Abs(q.x) + Mathf.Abs(q.y) < 0.09f ? new Color(1f, 0.85f, 0.2f) : m; }
+                if (arm) return m;
+                break;
+            case 3: // ninja: headband with tails, black suit, red belt
+                if (inHead && Mathf.Abs(p.y - 0.34f) < 0.05f) return t;
+                if (p.x > 0.45f && p.x < 0.72f && Mathf.Abs(p.y - 0.34f - (p.x - 0.45f) * -0.6f) < 0.035f) return t;
+                if (torso) return Mathf.Abs(p.y + 0.55f) < 0.035f ? t : m;
+                if (arm) return m;
+                break;
+            case 4: // pirate: bandana, eye patch, striped shirt
+                if (inHead && p.y > 0.36f) return t;
+                if ((p - new Vector2(0.58f, 0.42f)).magnitude < 0.06f) return t;
+                if ((p - new Vector2(-0.2f, 0.12f)).magnitude < 0.15f) return new Color(0.08f, 0.07f, 0.1f);
+                if (inHead && Mathf.Abs(p.y - 0.12f - p.x * 0.55f) < 0.02f) return new Color(0.08f, 0.07f, 0.1f);
+                if (torso) return Mathf.Sin(p.y * 70f) > 0f ? t : m;
+                if (arm) return m;
+                break;
+            case 5: // cowboy: hat and vest
+                if (new Vector2(p.x / 0.78f, (p.y - 0.5f) / 0.075f).magnitude < 1f) return Color.Lerp(m, t, 0.4f);
+                if (Mathf.Abs(p.x) < 0.33f && p.y > 0.5f && p.y < 0.82f) return Mathf.Abs(p.y - 0.58f) < 0.035f ? new Color(0.95f, 0.8f, 0.3f) : (p.x < -0.12f ? Color.Lerp(m, Color.black, 0.15f) : m);
+                if (torso) return Mathf.Abs(p.x) < 0.09f ? new Color(0.95f, 0.93f, 0.85f) : m;
+                break;
+            case 6: // scientist: lab coat and goggles on the forehead
+                foreach (float sx in new[] { -0.17f, 0.17f })
+                {
+                    float r = (p - new Vector2(sx, 0.38f)).magnitude;
+                    if (r < 0.11f) return r < 0.075f ? new Color(0.7f, 0.95f, 1f, 0.95f) : t;
+                }
+                if (inHead && Mathf.Abs(p.y - 0.38f) < 0.025f) return Color.Lerp(t, Color.black, 0.4f);
+                if (torso) return Mathf.Abs(Mathf.Abs(p.x) - (0.02f + (p.y + 0.26f) * -0.35f)) < 0.025f && p.y > -0.55f ? Color.Lerp(m, Color.gray, 0.5f) : m;
+                if (arm) return m;
+                break;
+            case 7: // tuxedo with a bow tie
+            {
+                Vector2 q = p - new Vector2(0, -0.29f);
+                if (Mathf.Abs(q.y) < 0.05f + Mathf.Abs(q.x) * 0.6f && Mathf.Abs(q.x) < 0.11f) return t;
+                if (torso) return Mathf.Abs(p.x) < 0.1f - (p.y + 0.27f) * -0.35f ? new Color(0.97f, 0.97f, 1f) : m;
+                if (arm) return m;
+                break;
+            }
+            case 8: // viking: helmet with horns, fur collar
+                if (inHead && p.y > 0.3f) return Mathf.Abs(p.y - 0.33f) < 0.03f ? Color.Lerp(m, Color.black, 0.3f) : (p.x < -0.15f ? Color.Lerp(m, Color.white, 0.25f) : m);
+                foreach (float sx in new[] { -1f, 1f })
+                {
+                    float u = Mathf.InverseLerp(0.42f, 0.86f, p.y);
+                    if (u > 0f && u < 1f && Mathf.Abs(p.x * sx - (0.42f + u * 0.24f + u * u * 0.05f)) < 0.07f * (1f - u)) return t;
+                }
+                if (Mathf.Abs(p.y + 0.27f) < 0.05f + 0.015f * Mathf.Sin(p.x * 60f) && Mathf.Abs(p.x) < 0.34f) return Color.Lerp(t, new Color(0.6f, 0.45f, 0.3f), 0.5f);
+                if (torso) return Color.Lerp(new Color(0.45f, 0.3f, 0.18f), Color.black, p.x < -0.1f ? 0.25f : 0f);
+                break;
+        }
+        return null;
+    }
+
+    static bool IsEye(Vector2 p, bool single)
+    {
+        if (single) return (new Vector2(p.x, (p.y - 0.12f) * 1.15f)).magnitude < 0.2f;
+        foreach (float ex in new[] { -0.26f, -0.2f, 0f, 0.2f, 0.26f })
+            if (new Vector2(p.x - ex, (p.y - 0.12f) * 1.15f).magnitude < 0.13f) return true;
+        return false;
+    }
+
+    /// <summary>Outfit parts behind the figure (cape, backpack).</summary>
+    static Color? OutfitBack(int o, Vector2 p)
+    {
+        if (o <= 0) return null;
+        var d = Cosmetics.Outfits[o];
+        if (d.style == 2 && p.y < -0.25f && p.y > -0.95f && Mathf.Abs(p.x) < 0.32f + (-0.25f - p.y) * 0.25f)
+            return Color.Lerp(d.trim, Color.black, Mathf.Repeat(p.x * 6f, 1f) < 0.5f ? 0f : 0.15f);
+        if (d.style == 1 && Mathf.Abs(p.x) < 0.38f && p.y < -0.28f && p.y > -0.72f) return new Color(0.7f, 0.72f, 0.78f);
+        return null;
+    }
+
+    static Color? AlienBase(CharDef c, Vector2 p, Vector2 h, int outfit)
+    {
+        Color body = c.body, dark = Color.Lerp(c.body, Color.black, 0.45f), acc = c.accent;
+        Color eye = new Color(0.08f, 0.06f, 0.15f), glint = Color.white;
         // eyes
         int eyes = c.style == 1 ? 3 : c.style == 2 ? 1 : 2;
         for (int e = 0; e < eyes; e++)
@@ -258,23 +361,34 @@ public static class GunArt
         }
         if (h.magnitude < 1f)
         {
-            if (c.style == 3 && h.magnitude > 0.0f && p.y > 0.42f) return Color.Lerp(body, Color.white, 0.25f);
+            // soft top highlight and darker chin give the head some volume
+            if (h.y > 0.45f && h.x < -0.1f && h.magnitude > 0.55f) return Color.Lerp(body, Color.white, 0.35f);
             return h.y < -0.3f ? Color.Lerp(body, dark, 0.25f) : body;
         }
         // helmet dome
         if (c.style == 3 && new Vector2(p.x / 0.66f, (p.y - 0.12f) / 0.58f).magnitude < 1f)
             return new Color(acc.r, acc.g, acc.b, new Vector2(p.x / 0.66f, (p.y - 0.12f) / 0.58f).magnitude > 0.9f ? 0.95f : 0.35f);
-        // body
-        if (new Vector2(p.x / 0.3f, (p.y + 0.5f) / 0.26f).magnitude < 1f) return dark;
-        // tentacles
+        // body: a little suit with an accent belt, arms and feet (tentacles for the octopus)
+        Vector2 bq = new Vector2(p.x / 0.3f, (p.y + 0.5f) / 0.26f);
+        if (bq.magnitude < 1f)
+        {
+            if (Mathf.Abs(p.y + 0.55f) < 0.035f) return acc;
+            return p.x < -0.08f && p.y > -0.45f ? Color.Lerp(dark, body, 0.35f) : dark;
+        }
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            if (new Vector2((p.x - 0.34f * sx) / 0.08f, (p.y + 0.5f) / 0.13f).magnitude < 1f) return Color.Lerp(body, dark, 0.2f); // arms
+            if (c.style != 2 && new Vector2((p.x - 0.14f * sx) / 0.11f, (p.y + 0.8f) / 0.06f).magnitude < 1f) return Color.Lerp(dark, Color.black, 0.3f); // feet
+        }
         if (c.style == 2)
             for (int t = 0; t < 4; t++)
             {
-                float tx = -0.36f + t * 0.24f;
-                if (Mathf.Abs(p.x - tx - Mathf.Sin(p.y * 9f) * 0.04f) < 0.06f && p.y < -0.25f && p.y > -0.72f) return body;
+                float tx = -0.24f + t * 0.16f;
+                float wav = Mathf.Sin(p.y * 14f + t * 1.7f) * 0.035f;
+                if (Mathf.Abs(p.x - tx - wav) < 0.05f * (1f + (p.y + 0.9f)) && p.y < -0.66f && p.y > -0.95f) return body;
             }
         // antennae
-        if (c.style == 0 || c.style == 1 && false)
+        if (c.style == 0)
         {
             foreach (float sx in new[] { -1f, 1f })
             {
@@ -294,22 +408,36 @@ public static class GunArt
         return null;
     }
 
-    public static Sprite AlienIcon(int i)
+    /// <summary>The alien (species i) wearing an outfit, with a dark outline that keeps it
+    /// readable on any background.</summary>
+    public static Sprite AlienIcon(int i, int outfit = 0)
     {
-        if (alienIcons.TryGetValue(i, out var s)) return s;
-        s = Paint(128, p => AlienColor(i, p * 1.05f));
-        alienIcons[i] = s;
+        int key = i * 100 + outfit;
+        if (alienIcons.TryGetValue(key, out var s)) return s;
+        s = Paint(192, p =>
+        {
+            var col = AlienColor(i, p * 1.08f, outfit);
+            if (col.HasValue) return col;
+            for (int k = 0; k < 8; k++)
+            {
+                float a = k * Mathf.PI / 4f;
+                if (AlienColor(i, (p + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 0.035f) * 1.08f, outfit).HasValue) return new Color(0.08f, 0.06f, 0.14f, 0.9f);
+            }
+            return null;
+        });
+        alienIcons[key] = s;
         return s;
     }
 
     static readonly Dictionary<int, Texture2D> alienTex = new Dictionary<int, Texture2D>();
 
     /// <summary>Texture of the alien for the in-game character quad.</summary>
-    public static Texture2D AlienTexture(int i)
+    public static Texture2D AlienTexture(int i, int outfit = 0)
     {
-        if (alienTex.TryGetValue(i, out var t)) return t;
-        t = AlienIcon(i).texture;
-        alienTex[i] = t;
+        int key = i * 100 + outfit;
+        if (alienTex.TryGetValue(key, out var t)) return t;
+        t = AlienIcon(i, outfit).texture;
+        alienTex[key] = t;
         return t;
     }
 
@@ -324,9 +452,11 @@ public static class GunArt
         return !(neg && pos);
     }
 
-    public static Sprite Icon(int gunIndex)
+    /// <summary>Gun icon; with a skin index the barrel is painted with that skin.</summary>
+    public static Sprite Icon(int gunIndex, int skin = -1)
     {
-        if (icons.TryGetValue(gunIndex, out var s)) return s;
+        int cacheKey = gunIndex * 100 + skin + 1;
+        if (icons.TryGetValue(cacheKey, out var s)) return s;
         var g = Guns.Get(gunIndex);
         Color acc = g.color, accDark = Color.Lerp(acc, Color.black, 0.45f);
         Color dark = new Color(0.2f, 0.22f, 0.32f), mid = new Color(0.45f, 0.48f, 0.65f), light = new Color(0.82f, 0.86f, 0.98f);
@@ -340,7 +470,9 @@ public static class GunArt
             // barrel frame: +y along the barrel
             // barrel points up-right: y along (1,1), x across it
             Vector2 q = new Vector2((d.x - d.y) * 0.7071f, (d.x + d.y) * 0.7071f);
-            Color body = q.x < 0 ? light : mid;
+            Color body = skin >= 0
+                ? SkinColor(skin, Mathf.Clamp01(q.x / 0.3f + 0.5f), Mathf.Clamp01(q.y / 1.4f)) * (0.85f + 0.25f * (1f - Mathf.Abs(q.x) / 0.2f))
+                : q.x < 0 ? light : mid;
             switch (g.fx)
             {
                 case GunFx.Sniper:
@@ -455,7 +587,7 @@ public static class GunArt
             if (rb < 0.5f) return d.y > -d.x ? mid : dark;
             return null;
         });
-        icons[gunIndex] = s;
+        icons[cacheKey] = s;
         return s;
     }
 
