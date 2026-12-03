@@ -256,7 +256,11 @@ public static class GunArt
     }
 
     static bool InTorso(Vector2 p) => new Vector2(p.x / 0.3f, (p.y + 0.5f) / 0.26f).magnitude < 1f;
-    static bool InArm(Vector2 p) => new Vector2((Mathf.Abs(p.x) - 0.34f) / 0.08f, (p.y + 0.5f) / 0.13f).magnitude < 1f;
+    static bool InArm(Vector2 p) => !liveParts && new Vector2((Mathf.Abs(p.x) - 0.34f) / 0.08f, (p.y + 0.5f) / 0.13f).magnitude < 1f;
+
+    // While painting the in-game texture, arms and pupils are left out: the game draws them as
+    // moving parts (hands on the gun, eyes following the shot).
+    static bool liveParts;
 
     /// <summary>Clothes and accessories drawn over the alien.</summary>
     static Color? OutfitFront(int o, Vector2 p, bool inHead, bool octopus)
@@ -357,7 +361,11 @@ public static class GunArt
             float ex = eyes == 1 ? 0f : eyes == 2 ? (e == 0 ? -0.2f : 0.2f) : (e - 1) * 0.26f;
             float er = eyes == 1 ? 0.2f : 0.13f;
             Vector2 ep = new Vector2(p.x - ex, (p.y - 0.12f) * 1.15f);
-            if (ep.magnitude < er) return (ep - new Vector2(-er * 0.35f, er * 0.35f)).magnitude < er * 0.32f ? glint : eye;
+            if (ep.magnitude < er)
+            {
+                if (liveParts) return ep.magnitude > er * 0.86f ? eye : new Color(0.97f, 0.97f, 1f); // white of the eye only
+                return (ep - new Vector2(-er * 0.35f, er * 0.35f)).magnitude < er * 0.32f ? glint : eye;
+            }
         }
         if (h.magnitude < 1f)
         {
@@ -377,7 +385,7 @@ public static class GunArt
         }
         foreach (float sx in new[] { -1f, 1f })
         {
-            if (new Vector2((p.x - 0.34f * sx) / 0.08f, (p.y + 0.5f) / 0.13f).magnitude < 1f) return Color.Lerp(body, dark, 0.2f); // arms
+            if (!liveParts && new Vector2((p.x - 0.34f * sx) / 0.08f, (p.y + 0.5f) / 0.13f).magnitude < 1f) return Color.Lerp(body, dark, 0.2f); // arms
             if (c.style != 2 && new Vector2((p.x - 0.14f * sx) / 0.11f, (p.y + 0.8f) / 0.06f).magnitude < 1f) return Color.Lerp(dark, Color.black, 0.3f); // feet
         }
         if (c.style == 2)
@@ -432,14 +440,52 @@ public static class GunArt
     static readonly Dictionary<int, Texture2D> alienTex = new Dictionary<int, Texture2D>();
 
     /// <summary>Texture of the alien for the in-game character quad.</summary>
+    /// <summary>In-game pilot texture: like the icon, but without arms and pupils (those move).</summary>
     public static Texture2D AlienTexture(int i, int outfit = 0)
     {
         int key = i * 100 + outfit;
         if (alienTex.TryGetValue(key, out var t)) return t;
-        t = AlienIcon(i, outfit).texture;
+        liveParts = true;
+        try
+        {
+            t = Paint(192, p =>
+            {
+                var col = AlienColor(i, p * 1.08f, outfit);
+                if (col.HasValue) return col;
+                for (int k = 0; k < 8; k++)
+                {
+                    float a = k * Mathf.PI / 4f;
+                    if (AlienColor(i, (p + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 0.035f) * 1.08f, outfit).HasValue) return new Color(0.08f, 0.06f, 0.14f, 0.9f);
+                }
+                return null;
+            }).texture;
+        }
+        finally { liveParts = false; }
         alienTex[key] = t;
         return t;
     }
+
+    /// <summary>Eyes of a species in the unit frame: centre x values, y, radius.</summary>
+    public static float[] EyeXs(int i)
+    {
+        int st = Cosmetics.Chars[i].style;
+        return st == 1 ? new[] { -0.26f, 0f, 0.26f } : st == 2 ? new[] { 0f } : new[] { -0.2f, 0.2f };
+    }
+    public static float EyeR(int i) => Cosmetics.Chars[i].style == 2 ? 0.2f : 0.13f;
+    public const float EyeY = 0.12f;
+
+    /// <summary>Sleeve (arm) and hand colours for a species wearing an outfit.</summary>
+    public static Color ArmColor(int i, int outfit)
+    {
+        var c = Cosmetics.Chars[i];
+        if (outfit > 0)
+        {
+            var o = Cosmetics.Outfits[outfit];
+            if (o.style != 5 && o.style != 8) return o.main;
+        }
+        return Color.Lerp(c.body, Color.Lerp(c.body, Color.black, 0.45f), 0.2f);
+    }
+    public static Color HandColor(int i, int outfit) => outfit > 0 && (Cosmetics.Outfits[outfit].style == 1 || Cosmetics.Outfits[outfit].style == 3) ? Cosmetics.Outfits[outfit].main : Cosmetics.Chars[i].body;
 
     static bool R(Vector2 q, float x0, float y0, float x1, float y1) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
 
