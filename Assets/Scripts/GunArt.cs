@@ -538,6 +538,22 @@ public static class GunArt
         return Cosmetics.Chars[i].body;
     }
 
+    // the turret housing of every gun (same outline as Game.GunHousing)
+    static readonly Vector2[] Housing =
+    {
+        new Vector2(-0.24f, -0.12f), new Vector2(0.24f, -0.12f), new Vector2(0.33f, 0.0f), new Vector2(0.3f, 0.36f),
+        new Vector2(0.17f, 0.5f), new Vector2(-0.17f, 0.5f), new Vector2(-0.3f, 0.36f), new Vector2(-0.33f, 0.0f),
+    };
+
+    static bool InPoly(Vector2 p, Vector2[] poly)
+    {
+        bool inside = false;
+        for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+            if ((poly[i].y > p.y) != (poly[j].y > p.y) &&
+                p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) inside = !inside;
+        return inside;
+    }
+
     static bool R(Vector2 q, float x0, float y0, float x1, float y1) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
 
     static bool Tri(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
@@ -675,17 +691,37 @@ public static class GunArt
                     if (R(q, -0.13f, 0.1f, 0.13f, 0.95f)) return body;
                     break;
             }
-            // hovering base with a glowing core
+            // sci-fi turret housing with swept fins, neon strips and a glowing power cell
+            // (glow pixels carry alpha 0.5: a skin leaves them lit)
+            Color neon = Color.Lerp(acc, Color.white, 0.45f); neon.a = 0.5f;
+            if ((q - new Vector2(0f, 0.02f)).magnitude < 0.075f) return Color.Lerp(Color.white, neon, (q - new Vector2(0f, 0.02f)).magnitude / 0.075f);
+            if (Mathf.Abs(Mathf.Abs(q.x) - 0.2f) < 0.022f && q.y > 0.04f && q.y < 0.38f) return neon;
+            if (InPoly(q, Housing)) return q.x < 0 ? mid : Color.Lerp(mid, dark, 0.5f);
+            Vector2 fq = new Vector2(Mathf.Abs(q.x), q.y);
+            if (Tri(fq, new Vector2(0.28f, 0.36f), new Vector2(0.56f, 0.02f), new Vector2(0.54f, -0.14f)) ||
+                Tri(fq, new Vector2(0.28f, 0.36f), new Vector2(0.54f, -0.14f), new Vector2(0.3f, 0.06f))) return q.x < 0 ? acc : accDark;
+            // hover platform: octagonal deck, thruster pods, neon ring and reactor core
             float rb = d.magnitude;
-            if (rb < 0.22f) return Color.Lerp(acc, Color.white, 0.35f);
-            if (rb < 0.32f) return light;
-            if (rb < 0.5f) return d.y > -d.x ? mid : dark;
+            float ang = Mathf.Atan2(d.y, d.x);
+            float oct = 0.5f * Mathf.Cos(Mathf.PI / 8f) / Mathf.Cos(Mathf.Repeat(ang + Mathf.PI / 8f, Mathf.PI / 4f) - Mathf.PI / 8f);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = (45f + i * 90f) * Mathf.Deg2Rad;
+                float pr = (d - new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 0.47f).magnitude;
+                if (pr < 0.045f) return new Color(0.35f, 0.95f, 1f, 0.5f);
+                if (pr < 0.1f) return light;
+            }
+            if (rb < 0.14f) return Color.Lerp(Color.white, new Color(0.35f, 0.95f, 1f), rb / 0.14f) * new Color(1f, 1f, 1f, 0.5f);
+            if (rb < 0.3f) return light;
+            if (rb > 0.36f && rb < 0.42f) return new Color(0.35f, 0.95f, 1f, 0.5f);
+            if (rb < oct) return d.y > -d.x ? mid : dark;
             return null;
         };
         s = Paint(160, p =>
         {
             var c = plain(p);
-            if (c == null || skin < 0) return c;
+            if (c == null) return null;
+            if (skin < 0 || c.Value.a < 0.9f) { var o = c.Value; o.a = 1f; return o; } // glow keeps its colour
             // the skin covers the whole gun, the gun's own colours only set its light and shade
             Vector2 d = (p - p0) / 0.82f;
             Vector2 q = new Vector2((d.x - d.y) * 0.7071f, (d.x + d.y) * 0.7071f);

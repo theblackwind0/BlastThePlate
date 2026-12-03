@@ -953,11 +953,13 @@ public class UIManager : MonoBehaviour
         shopLevel = UIKit.Label(lv, "", 36, new Color(1, 1, 1, 0.92f));
         var eq = UIKit.Box(s, "Equipped", new Vector2(0.5f, 1f), new Vector2(0, -226), new Vector2(1000, 50));
         shopEquipped = UIKit.Label(eq, "", 30, new Color(1f, 0.92f, 0.6f), TextAnchor.MiddleCenter, FontStyle.Normal);
+        // tab 2 (pilot colours) is no longer offered: the pilot keeps its own colour
         string[] tabKeys = { "tab_guns", "tab_abilities", "tab_chars", "tab_outfits", "tab_skins", "tab_upgrades" };
-        for (int t = 0; t < 6; t++)
+        int[] shown = { 0, 1, 3, 4, 5 };
+        for (int k = 0; k < shown.Length; k++)
         {
-            int tab = t;
-            shopTabs[t] = LButton(s, tabKeys[t], Accent, new Vector2(0.5f, 1f), new Vector2((t - 2.5f) * 172, -295), new Vector2(166, 76), () => SetShopTab(tab), 23);
+            int tab = shown[k];
+            shopTabs[tab] = LButton(s, tabKeys[tab], Accent, new Vector2(0.5f, 1f), new Vector2((k - 2f) * 200, -295), new Vector2(192, 76), () => SetShopTab(tab), 25);
         }
 
         // the item card (dark, like the concept cards)
@@ -1161,7 +1163,7 @@ public class UIManager : MonoBehaviour
         shopEquipped.text = Loc.T("eq_line", GunName(Progress.Equipped(false)), GunName(Progress.Equipped(true)));
         shopPage.text = shopList.Count == 0 ? "0 / 0" : (shopPos + 1) + " / " + shopList.Count;
         Color[] tabCols = { Accent, new Color(0.25f, 0.6f, 0.95f), new Color(0.35f, 0.8f, 0.4f), new Color(0.2f, 0.75f, 0.75f), new Color(0.95f, 0.5f, 0.85f), new Color(1f, 0.7f, 0.2f) };
-        for (int t = 0; t < 6; t++) shopTabs[t].GetComponent<Image>().color = t == shopTab ? tabCols[t] : Disabled;
+        for (int t = 0; t < 6; t++) if (shopTabs[t] != null) shopTabs[t].GetComponent<Image>().color = t == shopTab ? tabCols[t] : Disabled;
         foreach (var go in cGunOnly) go.SetActive(shopTab == 0);
         upPanel.gameObject.SetActive(shopTab == 5);
         cDesc.gameObject.SetActive(shopTab != 5);

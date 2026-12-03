@@ -273,7 +273,8 @@ public static class Cosmetics
 
     // ---- characters
     public static bool CharOwned(int i) => i == 0 || PlayerPrefs.GetInt("ch_own_" + Chars[i].key, 0) == 1;
-    public static int CharEquipped { get { int i = PlayerPrefs.GetInt("ch_eq", 0); return i >= 0 && i < Chars.Length && CharOwned(i) ? i : 0; } }
+    // colour skins are no longer sold or picked: the pilot always wears its own colour
+    public static int CharEquipped => 0;
     public static void EquipChar(int i) { if (CharOwned(i)) { PlayerPrefs.SetInt("ch_eq", i); PlayerPrefs.Save(); } }
     public static bool CanBuyChar(int i) => !CharOwned(i) && Progress.Level >= Chars[i].reqLevel && Progress.Gold >= Chars[i].price;
     public static bool BuyChar(int i, bool free)

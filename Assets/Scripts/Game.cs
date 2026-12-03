@@ -278,10 +278,24 @@ public class Game : MonoBehaviour
 
         Color dark = new Color(0.2f, 0.22f, 0.32f), mid = new Color(0.42f, 0.45f, 0.62f), light = new Color(0.8f, 0.84f, 0.98f);
 
-        // hovering base: a short cylinder with a glowing core
+        // hover platform: an octagonal deck with four thruster pods, a neon energy ring and a
+        // glowing reactor core (glow colours carry alpha 0.5 so gun skins leave them lit)
         var mb = new MeshBuilder();
-        mb.Extrude(MeshBuilder.CirclePts(Vector2.zero, 0.5f, 28), Vector2.zero, -0.15f, 0.25f, mid, dark);
-        mb.Extrude(MeshBuilder.CirclePts(Vector2.zero, 0.3f, 24), Vector2.zero, -0.22f, -0.15f, light, mid);
+        Color neon = new Color(BeamBlue.r, BeamBlue.g, BeamBlue.b, 0.5f), neonSoft = new Color(0.2f, 0.55f, 0.75f, 0.5f);
+        mb.Extrude(MeshBuilder.CirclePts(Vector2.zero, 0.5f, 8), Vector2.zero, -0.12f, 0.25f, mid, dark);
+        for (int i = 0; i < 4; i++)
+        {
+            float a = (45f + i * 90f) * Mathf.Deg2Rad;
+            Vector2 c = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 0.47f;
+            mb.Extrude(MeshBuilder.CirclePts(c, 0.1f, 6), c, -0.2f, 0.1f, light, dark);
+            mb.z = -0.21f;
+            mb.Circle(c, 0.045f, 10, neon, neonSoft);
+        }
+        mb.z = -0.13f;
+        mb.Ring(MeshBuilder.CirclePts(Vector2.zero, 0.36f, 32), MeshBuilder.CirclePts(Vector2.zero, 0.42f, 32), neon, neonSoft);
+        mb.Extrude(MeshBuilder.CirclePts(Vector2.zero, 0.3f, 6), Vector2.zero, -0.2f, -0.12f, light, mid);
+        mb.z = -0.21f;
+        mb.Circle(Vector2.zero, 0.14f, 20, new Color(1f, 1f, 1f, 0.5f), neon);
         mb.Apply(gunBase.mesh);
 
         BuildGunHead(Guns.All[0]);
@@ -326,6 +340,22 @@ public class Game : MonoBehaviour
         Color accDark = Color.Lerp(acc, Color.black, 0.45f);
         var mb = new MeshBuilder();
         tipLen = 1.05f;
+        // every gun sits in a sci-fi turret housing: a chamfered armoured body over the hover
+        // base, swept-back fins in the gun's colour, neon strips and a glowing power cell
+        // (glow colours carry alpha 0.5 so gun skins leave them lit)
+        Color neon = Color.Lerp(acc, Color.white, 0.45f); neon.a = 0.5f;
+        Color neonDim = Color.Lerp(acc, Color.black, 0.2f); neonDim.a = 0.5f;
+        mb.Extrude(GunHousing, new Vector2(0f, 0.22f), -0.38f, -0.1f, mid, dark);
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            var fin = new List<Vector2> { new Vector2(0.28f * sx, 0.36f), new Vector2(0.56f * sx, 0.02f), new Vector2(0.54f * sx, -0.14f), new Vector2(0.3f * sx, 0.06f) };
+            if (sx < 0) fin.Reverse();
+            mb.Extrude(fin, new Vector2(0.42f * sx, 0.08f), -0.34f, -0.16f, acc, accDark);
+            mb.z = -0.395f;
+            mb.Quad(new Vector2(0.2f * sx - 0.02f, 0.04f), new Vector2(0.2f * sx + 0.02f, 0.38f), neonDim, neon);
+        }
+        mb.z = -0.4f;
+        mb.Circle(new Vector2(0f, 0.02f), 0.075f, 16, new Color(1f, 1f, 1f, 0.5f), neon);
         switch (g.fx)
         {
             case GunFx.Sniper:
@@ -470,6 +500,13 @@ public class Game : MonoBehaviour
         }
         mb.Apply(gunHead.mesh);
     }
+
+    /// <summary>The armoured turret body every gun sits in (chamfered octagon, gun units).</summary>
+    static readonly List<Vector2> GunHousing = new List<Vector2>
+    {
+        new Vector2(-0.24f, -0.12f), new Vector2(0.24f, -0.12f), new Vector2(0.33f, 0.0f), new Vector2(0.3f, 0.36f),
+        new Vector2(0.17f, 0.5f), new Vector2(-0.17f, 0.5f), new Vector2(-0.3f, 0.36f), new Vector2(-0.33f, 0.0f),
+    };
 
     static List<Vector2> Rect(float x0, float y0, float x1, float y1) =>
         new List<Vector2> { new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(x1, y1), new Vector2(x0, y1) };
@@ -2660,8 +2697,10 @@ public class Game : MonoBehaviour
     MeshObj weldBeam;
     readonly MeshBuilder weldMb = new MeshBuilder();
 
-    static int WorkersFor(int L) => L < 5 ? 0 : L < 20 ? 1 : 2;
-    static int FightersFor(int L) => L <= 15 ? 0 : L < 30 ? 1 : 2; // never more than 4 bots in all
+    // workers per visit: 1 at level 5, one more every 8 levels, at most 6
+    static int WorkersFor(int L) => L < 5 ? 0 : Mathf.Min(6, 1 + (L - 5) / 8);
+    static int FightersFor(int L) => L <= 15 ? 0 : L < 30 ? 1 : 2;
+    static readonly float[] WorkerSpawnX = { -0.6f, 0.6f, -1.2f, 1.2f, 0f, -0.3f };
 
     Mesh botShadowMesh;
 
@@ -2706,25 +2745,26 @@ public class Game : MonoBehaviour
             workers.Add(w);
         }
         // Workers only visit some pieces: rarely at level 5 (about 1 in 5), more often later
-        // (up to 3 in 5 at level 50), never two pieces in a row before level 25, and they
-        // arrive a while after the piece starts falling (sooner on later levels).
+        // (up to 3 in 5 at level 50), never two pieces in a row before level 25. On a visit
+        // they keep coming one after another, more of them on later levels (WorkersFor, at most
+        // 6), the first a while after the piece starts falling (sooner on later levels).
         float k = Mathf.Clamp01((level - 5) / 45f);
-        bool any = false;
+        float chance = workersLastPiece && level < 25 ? 0f : Mathf.Lerp(0.2f, 0.6f, k);
+        bool visit = n > 0 && Random.value < chance;
+        float first = Random.Range(Mathf.Lerp(4.5f, 2.5f, k), Mathf.Lerp(6.5f, 4.5f, k));
+        float gap = Mathf.Lerp(2.2f, 1.3f, k);
         for (int i = 0; i < workers.Count; i++)
         {
             var w = workers[i];
             w.m.go.SetActive(false);
             w.shadow.go.SetActive(false);
             w.hasTarget = false; w.stun = 0f; w.weld = 0f; w.hp = 1f; w.hitFlash = 0f;
-            float chance = Mathf.Lerp(0.2f, 0.6f, k) * (i == 0 ? 1f : 0.6f);
-            if (workersLastPiece && level < 25) chance = 0f;
-            w.gone = i >= n || Random.value > chance;
-            any |= !w.gone;
-            w.delay = Random.Range(Mathf.Lerp(4.5f, 2.5f, k), Mathf.Lerp(6.5f, 4.5f, k)) + i * 2.5f;
+            w.gone = !visit || i >= n;
+            w.delay = first + i * gap + Random.Range(0f, 0.6f);
             // they drop in from above the piece
-            w.local = new Vector2(i == 0 ? -0.6f : 0.6f, 2.5f);
+            w.local = new Vector2(WorkerSpawnX[i % WorkerSpawnX.Length], 2.5f);
         }
-        workersLastPiece = any;
+        workersLastPiece = visit;
         if (weldBeam != null) weldBeam.go.SetActive(false);
     }
 
@@ -2752,8 +2792,8 @@ public class Game : MonoBehaviour
             }
             w.m.go.SetActive(true);
             float k = Mathf.Clamp01((level - 5) / 45f);
-            float speed = Mathf.Lerp(0.9f, 1.35f, k);      // only a little faster on later levels
-            float weldTime = Mathf.Lerp(0.36f, 0.25f, k);  // seconds per welded spot
+            float speed = Mathf.Lerp(1.2f, 1.75f, k);      // a little faster on later levels
+            float weldTime = Mathf.Lerp(0.32f, 0.23f, k);  // seconds per welded spot
             if (w.stun > 0f)
             {
                 w.stun -= dt;
@@ -3874,12 +3914,11 @@ public class Game : MonoBehaviour
         for (int i = 0; i < Abilities.All.Length; i++) { Abilities.Grant(i); Abilities.SetOnGun(19, i, true); }
         Abilities.SetOnGun(20, 0, true);
         Abilities.SetOnGun(20, 3, true);
-        Cosmetics.BuyChar(5, true); Cosmetics.EquipChar(5);
         Cosmetics.BuySkin(0, true); Cosmetics.SetSkinOn(19, 0);
         Cosmetics.BuySkin(7, true); Cosmetics.SetSkinOn(20, 7);
         Cosmetics.BuyUp(19, UpgradeKind.DoubleShot, true); Cosmetics.BuyUp(19, UpgradeKind.Power, true);
         Cosmetics.BuyOutfit(8, true); Cosmetics.EquipOutfit(8);
-        if (character != null) character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(5, 8);
+        if (character != null) character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(0, 8);
         PlayerPrefs.SetInt("level", 21);
         PlayerPrefs.SetInt("craft_level", 17);
         ShowMenuUi();
@@ -3908,9 +3947,6 @@ public class Game : MonoBehaviour
         ui.ShowShop(true, true);
         yield return new WaitForSecondsRealtime(0.8f);
         Capture(p + "_3inventory_ab.png");
-        ui.ShowShopTab(false, 2);
-        yield return new WaitForSecondsRealtime(0.8f);
-        Capture(p + "_3market_char.png");
         ui.ShowShopTab(false, 3);
         yield return new WaitForSecondsRealtime(0.8f);
         Capture(p + "_3market_outfit.png");
