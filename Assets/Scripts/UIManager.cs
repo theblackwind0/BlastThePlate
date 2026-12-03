@@ -1403,21 +1403,34 @@ public class UIManager : MonoBehaviour
     Image charHpIcon;
     Text charHpText;
 
-    public void SetCharHp(int hp, int max, bool visible, int charIndex)
+    RectTransform charHpFill;
+    Image charHpFillImg;
+
+    /// <summary>Pilot health in the HUD: the pilot's face, a health bar and the number.</summary>
+    public void SetCharHp(float hp, float max, bool visible, int charIndex)
     {
         if (charHpRoot == null)
         {
-            charHpRoot = UIKit.Box(hud.transform, "PilotHp", new Vector2(1f, 1f), new Vector2(-140, -250), new Vector2(230, 72));
-            UIKit.Img(charHpRoot, UIKit.Rounded, new Color(0, 0, 0, 0.2f), true);
-            var ic = UIKit.Box(charHpRoot, "Icon", new Vector2(0f, 0.5f), new Vector2(40, 0), new Vector2(62, 62));
+            charHpRoot = UIKit.Box(hud.transform, "PilotHp", new Vector2(1f, 1f), new Vector2(-165, -252), new Vector2(290, 74));
+            UIKit.Img(charHpRoot, UIKit.Rounded, new Color(0, 0, 0, 0.25f), true);
+            var ic = UIKit.Box(charHpRoot, "Icon", new Vector2(0f, 0.5f), new Vector2(40, 0), new Vector2(64, 64));
             charHpIcon = UIKit.Img(ic, GunArt.AlienIcon(0), Color.white);
-            var t = UIKit.Rect(charHpRoot, "Hp", Vector2.zero, Vector2.one, new Vector2(78, 0), new Vector2(-10, 0));
-            charHpText = UIKit.Label(t, "", 40, new Color(0.5f, 1f, 0.55f), TextAnchor.MiddleLeft);
+            var bar = UIKit.Rect(charHpRoot, "Bar", new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(80, -14), new Vector2(-14, 14));
+            UIKit.Img(bar, UIKit.Rounded, new Color(0, 0, 0, 0.45f), true);
+            charHpFill = UIKit.Rect(bar, "Fill", Vector2.zero, Vector2.one, new Vector2(3, 3), new Vector2(-3, -3));
+            charHpFillImg = charHpFill.gameObject.AddComponent<Image>();
+            charHpFillImg.sprite = UIKit.Rounded; charHpFillImg.type = Image.Type.Sliced; charHpFillImg.raycastTarget = false;
+            var t = UIKit.Rect(bar, "Hp", Vector2.zero, Vector2.one);
+            charHpText = UIKit.Label(t, "", 22, Color.white);
         }
         charHpRoot.gameObject.SetActive(visible);
         if (!visible) return;
+        float frac = Mathf.Clamp01(hp / Mathf.Max(1f, max));
         charHpIcon.sprite = GunArt.AlienIcon(charIndex, Cosmetics.OutfitEquipped);
-        charHpText.text = new string('♥', Mathf.Max(0, hp)) + new string('♡', Mathf.Max(0, max - hp));
+        charHpFill.anchorMax = new Vector2(Mathf.Max(0.02f, frac), 1f);
+        charHpFillImg.color = frac > 0.5f ? Color.Lerp(new Color(1f, 0.85f, 0.2f), new Color(0.35f, 0.95f, 0.45f), (frac - 0.5f) * 2f)
+            : Color.Lerp(new Color(1f, 0.25f, 0.25f), new Color(1f, 0.85f, 0.2f), frac * 2f);
+        charHpText.text = Mathf.CeilToInt(hp) + " / " + Mathf.RoundToInt(max);
         StartCoroutine(UIKit.PopIn(charHpRoot, 0.25f));
     }
 

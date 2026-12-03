@@ -317,6 +317,14 @@ public static class GunArt
                 if (arm) return m;
                 break;
             }
+            case 10: // flame hair
+                if (p.y > 0.42f && p.y < 0.98f && Mathf.Abs(p.x) < 0.3f * (0.98f - p.y) / 0.56f * (0.7f + 0.3f * Mathf.Sin(p.x * 30f)))
+                    return Color.Lerp(t, m, (p.y - 0.42f) * 1.8f);
+                break;
+            case 11: // crown with a jewel
+                if (p.y > 0.46f && p.y < 0.8f && Mathf.Abs(p.x) < 0.34f && (p.y < 0.58f || Mathf.Repeat((p.x + 0.34f) / 0.17f, 1f) < 0.5f - (p.y - 0.58f) * 2.2f))
+                    return (p - new Vector2(0, 0.52f)).magnitude < 0.045f ? t : (p.x < -0.1f ? Color.Lerp(m, Color.white, 0.25f) : m);
+                break;
             case 8: // viking: helmet with horns, fur collar
                 if (inHead && p.y > 0.3f) return Mathf.Abs(p.y - 0.33f) < 0.03f ? Color.Lerp(m, Color.black, 0.3f) : (p.x < -0.15f ? Color.Lerp(m, Color.white, 0.25f) : m);
                 foreach (float sx in new[] { -1f, 1f })
@@ -347,6 +355,12 @@ public static class GunArt
         if (d.style == 2 && p.y < -0.25f && p.y > -0.95f && Mathf.Abs(p.x) < 0.32f + (-0.25f - p.y) * 0.25f)
             return Color.Lerp(d.trim, Color.black, Mathf.Repeat(p.x * 6f, 1f) < 0.5f ? 0f : 0.15f);
         if (d.style == 1 && Mathf.Abs(p.x) < 0.38f && p.y < -0.28f && p.y > -0.72f) return new Color(0.7f, 0.72f, 0.78f);
+        if (d.style == 9)
+        {
+            // glass space helmet around the head
+            float r = new Vector2(p.x / 0.68f, (p.y - 0.12f) / 0.6f).magnitude;
+            if (r < 1f) return new Color(d.main.r, d.main.g, d.main.b, r > 0.9f ? 0.95f : 0.3f);
+        }
         return null;
     }
 
@@ -422,17 +436,7 @@ public static class GunArt
     {
         int key = i * 100 + outfit;
         if (alienIcons.TryGetValue(key, out var s)) return s;
-        s = Paint(192, p =>
-        {
-            var col = AlienColor(i, p * 1.08f, outfit);
-            if (col.HasValue) return col;
-            for (int k = 0; k < 8; k++)
-            {
-                float a = k * Mathf.PI / 4f;
-                if (AlienColor(i, (p + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 0.035f) * 1.08f, outfit).HasValue) return new Color(0.08f, 0.06f, 0.14f, 0.9f);
-            }
-            return null;
-        });
+        s = PaintOutlined(160, p => AlienColor(i, p * 1.08f, outfit), 0.035f, new Color(0.08f, 0.06f, 0.14f, 0.9f));
         alienIcons[key] = s;
         return s;
     }
@@ -448,17 +452,7 @@ public static class GunArt
         liveParts = true;
         try
         {
-            t = Paint(192, p =>
-            {
-                var col = AlienColor(i, p * 1.08f, outfit);
-                if (col.HasValue) return col;
-                for (int k = 0; k < 8; k++)
-                {
-                    float a = k * Mathf.PI / 4f;
-                    if (AlienColor(i, (p + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 0.035f) * 1.08f, outfit).HasValue) return new Color(0.08f, 0.06f, 0.14f, 0.9f);
-                }
-                return null;
-            }).texture;
+            t = PaintOutlined(192, p => AlienColor(i, p * 1.08f, outfit), 0.035f, new Color(0.08f, 0.06f, 0.14f, 0.9f)).texture;
         }
         finally { liveParts = false; }
         alienTex[key] = t;
@@ -635,6 +629,56 @@ public static class GunArt
         });
         icons[cacheKey] = s;
         return s;
+    }
+
+    /// <summary>Like Paint, plus a dark outline around the figure. Every sample is evaluated once
+    /// and the outline comes from the sample mask (much faster than re-sampling neighbours;
+    /// this kept the market from stalling while pilot icons were drawn).</summary>
+    static Sprite PaintOutlined(int S, System.Func<Vector2, Color?> f, float outline, Color outlineCol)
+    {
+        const int SS = 3;
+        int N = S * SS;
+        var cols = new Color[N * N];
+        var has = new bool[N * N];
+        for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++)
+        {
+            var c = f(new Vector2((x + 0.5f) / N * 2 - 1, (y + 0.5f) / N * 2 - 1));
+            if (c.HasValue) { cols[y * N + x] = c.Value; has[y * N + x] = true; }
+        }
+        int r = Mathf.Max(1, Mathf.RoundToInt(outline / (2f / N)));
+        int[] ox = new int[8], oy = new int[8];
+        for (int k = 0; k < 8; k++) { ox[k] = Mathf.RoundToInt(Mathf.Cos(k * Mathf.PI / 4f) * r); oy[k] = Mathf.RoundToInt(Mathf.Sin(k * Mathf.PI / 4f) * r); }
+        var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var px = new Color32[S * S];
+        for (int y = 0; y < S; y++)
+        for (int x = 0; x < S; x++)
+        {
+            float rr = 0, gg = 0, bb = 0, a = 0, al = 0;
+            for (int sy = 0; sy < SS; sy++)
+            for (int sx = 0; sx < SS; sx++)
+            {
+                int fx = x * SS + sx, fy = y * SS + sy, i = fy * N + fx;
+                Color c;
+                if (has[i]) c = cols[i];
+                else
+                {
+                    bool edge = false;
+                    for (int k = 0; k < 8 && !edge; k++)
+                    {
+                        int nx = fx + ox[k], ny = fy + oy[k];
+                        if (nx >= 0 && ny >= 0 && nx < N && ny < N && has[ny * N + nx]) edge = true;
+                    }
+                    if (!edge) continue;
+                    c = outlineCol;
+                }
+                rr += c.r; gg += c.g; bb += c.b; a += 1f; al += c.a;
+            }
+            if (a > 0) { rr /= a; gg /= a; bb /= a; }
+            px[y * S + x] = new Color(rr, gg, bb, al / (SS * SS));
+        }
+        tex.SetPixels32(px); tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100);
     }
 
     static Sprite Paint(int S, System.Func<Vector2, Color?> f)

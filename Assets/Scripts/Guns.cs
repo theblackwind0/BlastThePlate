@@ -202,7 +202,7 @@ public static class Abilities
     }
 }
 
-/// <summary>An alien character skin (the little pilot behind the beam gun).</summary>
+/// <summary>A colour skin of the alien pilot (the pilot is always the same character).</summary>
 public class CharDef { public string key; public Color body, accent; public int price, reqLevel, style; }
 
 /// <summary>A 2D decal skin painted on the gun barrel.</summary>
@@ -221,11 +221,11 @@ public static class Cosmetics
     public static readonly CharDef[] Chars =
     {
         new CharDef { key = "zip", body = C(120, 230, 90), accent = C(255, 230, 80), price = 0, reqLevel = 1, style = 0 },
-        new CharDef { key = "bulut", body = C(110, 180, 255), accent = C(255, 255, 255), price = 400, reqLevel = 2, style = 1 },
-        new CharDef { key = "ahtapot", body = C(255, 120, 200), accent = C(255, 200, 240), price = 800, reqLevel = 4, style = 2 },
-        new CharDef { key = "kask", body = C(170, 255, 200), accent = C(200, 210, 230), price = 1300, reqLevel = 6, style = 3 },
-        new CharDef { key = "ates", body = C(255, 140, 60), accent = C(255, 230, 90), price = 2000, reqLevel = 9, style = 4 },
-        new CharDef { key = "kral", body = C(170, 110, 255), accent = C(255, 210, 60), price = 3500, reqLevel = 12, style = 5 },
+        new CharDef { key = "bulut", body = C(110, 180, 255), accent = C(255, 255, 255), price = 400, reqLevel = 2, style = 0 },
+        new CharDef { key = "ahtapot", body = C(255, 120, 200), accent = C(255, 200, 240), price = 800, reqLevel = 4, style = 0 },
+        new CharDef { key = "kask", body = C(170, 255, 200), accent = C(200, 210, 230), price = 1300, reqLevel = 6, style = 0 },
+        new CharDef { key = "ates", body = C(255, 140, 60), accent = C(255, 230, 90), price = 2000, reqLevel = 9, style = 0 },
+        new CharDef { key = "kral", body = C(170, 110, 255), accent = C(255, 210, 60), price = 3500, reqLevel = 12, style = 0 },
     };
 
     public static readonly SkinDef[] Skins =
@@ -251,6 +251,9 @@ public static class Cosmetics
         new OutfitDef { key = "bilim", main = C(250, 250, 250), trim = C(80, 200, 255), price = 1300, reqLevel = 7, style = 6 },
         new OutfitDef { key = "smokin", main = C(25, 25, 35), trim = C(220, 30, 50), price = 1700, reqLevel = 9, style = 7 },
         new OutfitDef { key = "viking", main = C(150, 155, 170), trim = C(245, 235, 210), price = 2200, reqLevel = 11, style = 8 },
+        new OutfitDef { key = "kask", main = C(200, 230, 255), trim = C(220, 225, 240), price = 900, reqLevel = 5, style = 9 },
+        new OutfitDef { key = "alev", main = C(255, 140, 40), trim = C(255, 230, 90), price = 1500, reqLevel = 8, style = 10 },
+        new OutfitDef { key = "tac", main = C(255, 210, 60), trim = C(230, 60, 90), price = 2600, reqLevel = 12, style = 11 },
     };
 
     public static bool OutfitOwned(int i) => i == 0 || PlayerPrefs.GetInt("of_own_" + Outfits[i].key, 0) == 1;
