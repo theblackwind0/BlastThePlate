@@ -220,19 +220,25 @@ public static class GunArt
 
     // The pilot is Kenney's green astronaut alien ("New Platformer Pack", CC0), front pose,
     // 256 px. pilot_full is the art as drawn (market icons); pilot_live has no arms and eyes,
-    // because the game draws arms reaching to the gun and eyes that follow the shot. Colour
+    // because the game draws arms reaching to the gun and eyes that follow the shot. The game
+    // also turns the pilot toward the shot: pilot_side is the head turned right (3/4 view, the
+    // face slid PilotSideShift to the right; mirrored for the left) and pilot_back is the
+    // alien seen from behind (no face). Colour
     // skins recolour the alien's skin, outfits recolour its suit below the helmet and add
     // accessories in the same outlined style.
     const int PS = 256;
     /// <summary>One base image and, per pixel, the HSV of the alien's skin (s < 0: not skin).</summary>
     class PilotBase { public Color32[] px; public float[] h, s, v; }
-    static PilotBase pilotFull, pilotLive;
+    static PilotBase pilotFull, pilotLive, pilotSide, pilotBack;
     static readonly Color SkinRef = new Color32(93, 212, 170, 255);
     public static readonly Color PilotOutline = new Color32(53, 53, 65, 255);
 
     // eyes and shoulders in the pilot quad's local space (-0.5..0.5, y up)
     public const float PilotEyeX = 0.0742f, PilotEyeY = -0.131f, PilotEyeR = 0.043f;
     public const float ShoulderX = 0.125f, ShoulderY = -0.30f;
+    /// <summary>How far the face slides right in the side view (pilot_side.png, 13 px).</summary>
+    public const float PilotSideShift = 13f / 256f;
+    public const int ViewFront = 0, ViewSide = 1, ViewBack = 2;
 
     static readonly Dictionary<int, Sprite> alienIcons = new Dictionary<int, Sprite>();
     static readonly Dictionary<int, Texture2D> alienTex = new Dictionary<int, Texture2D>();
@@ -258,6 +264,8 @@ public static class GunArt
         if (pilotFull != null) return;
         pilotFull = LoadBase("pilot_full");
         pilotLive = LoadBase("pilot_live");
+        pilotSide = LoadBase("pilot_side");
+        pilotBack = LoadBase("pilot_back");
     }
 
     /// <summary>Recolours one skin pixel to a target colour, keeping its shading.</summary>
@@ -279,8 +287,9 @@ public static class GunArt
     static bool Boots(Vector2 q) => q.y < -0.45f;
 
     /// <summary>Colour of the suit an outfit puts on (null: the alien's own skin).</summary>
-    static Color? SuitColor(int style, Vector2 q)
+    static Color? SuitColor(int style, Vector2 q, int view = ViewFront)
     {
+        if (view == ViewBack && (style == 5 || style == 7)) q.x = 1f; // no shirt / vest opening on the back
         switch (style)
         {
             case 1: return Mathf.Abs(q.y + 0.375f) < 0.014f ? new Color(1f, 0.55f, 0.15f) : new Color(0.94f, 0.96f, 0.98f);   // astronaut, orange belt
@@ -296,12 +305,14 @@ public static class GunArt
     }
 
     /// <summary>Outlined accessories in front of the alien (hats, horns, crown, goggles...).</summary>
-    static Color? FrontAcc(int style, Vector2 q)
+    static Color? FrontAcc(int style, Vector2 q, int view = ViewFront)
     {
+        bool back = view == ViewBack;
+        Vector2 qf = view == ViewSide ? q - new Vector2(PilotSideShift, 0f) : q; // face features
         switch (style)
         {
             case 2: // superhero emblem on the chest
-                if (Mathf.Abs(q.x) + Mathf.Abs(q.y + 0.33f) < 0.035f) return new Color(1f, 0.85f, 0.2f);
+                if (!back && Mathf.Abs(q.x) + Mathf.Abs(q.y + 0.33f) < 0.035f) return new Color(1f, 0.85f, 0.2f);
                 break;
             case 3: // ninja headband across the helmet, tails flying to the side
             {
@@ -318,8 +329,8 @@ public static class GunArt
                 if (q.magnitude < 0.33f && q.y > 0.19f) return Mathf.Repeat((q.x + q.y) * 18f, 1f) < 0.18f ? new Color(1f, 0.95f, 0.95f) : new Color(0.82f, 0.13f, 0.17f);
                 if ((q - new Vector2(0.3f, 0.21f)).magnitude < 0.04f) return new Color(0.7f, 0.1f, 0.14f);
                 if (Seg(q, new Vector2(0.3f, 0.21f), new Vector2(0.42f, 0.12f)) < 0.02f) return new Color(0.78f, 0.12f, 0.16f);
-                if ((q - new Vector2(-PilotEyeX, PilotEyeY)).magnitude < 0.054f) return new Color(0.1f, 0.09f, 0.12f);
-                if (InFace(q) && Mathf.Abs(q.y - (PilotEyeY + 0.03f) - (q.x + PilotEyeX) * 0.45f) < 0.008f && q.x > -0.2f && q.x < 0.2f) return new Color(0.1f, 0.09f, 0.12f);
+                if (!back && (qf - new Vector2(-PilotEyeX, PilotEyeY)).magnitude < 0.054f) return new Color(0.1f, 0.09f, 0.12f);
+                if (!back && InFace(q) && Mathf.Abs(qf.y - (PilotEyeY + 0.03f) - (qf.x + PilotEyeX) * 0.45f) < 0.008f && qf.x > -0.2f && qf.x < 0.2f) return new Color(0.1f, 0.09f, 0.12f);
                 break;
             }
             case 5: // cowboy hat on the helmet
@@ -330,6 +341,7 @@ public static class GunArt
             case 6: // goggles on the helmet top
                 foreach (float sx in new[] { -0.1f, 0.1f })
                 {
+                    if (back) break; // from behind only the strap shows
                     float r = (q - new Vector2(sx, 0.2f)).magnitude;
                     if (r < 0.068f) return r < 0.046f ? ((q - new Vector2(sx - 0.018f, 0.218f)).magnitude < 0.014f ? Color.white : new Color(0.65f, 0.92f, 1f)) : new Color(0.3f, 0.75f, 0.95f);
                 }
@@ -337,6 +349,7 @@ public static class GunArt
                 break;
             case 7: // tuxedo bow tie
             {
+                if (back) break;
                 Vector2 b = q - new Vector2(0f, -0.285f);
                 if (Mathf.Abs(b.x) < 0.055f && Mathf.Abs(b.y) < 0.012f + Mathf.Abs(b.x) * 0.45f) return new Color(0.86f, 0.12f, 0.2f);
                 break;
@@ -456,10 +469,11 @@ public static class GunArt
 
     /// <summary>The pilot in colour skin i wearing an outfit: icon art (with arms and eyes) or
     /// the in-game art (live: arms and eyes are drawn by the game).</summary>
-    static Texture2D BuildPilot(int i, int outfit, bool live)
+    static Texture2D BuildPilot(int i, int outfit, bool live, int view = ViewFront)
     {
         LoadPilot();
-        var b = live ? pilotLive : pilotFull;
+        var b = !live ? pilotFull : view == ViewSide ? pilotSide : view == ViewBack ? pilotBack : pilotLive;
+        float fs = view == ViewSide ? PilotSideShift : 0f;
         var src = b.px;
         Color skin = Cosmetics.Chars[Mathf.Clamp(i, 0, Cosmetics.Chars.Length - 1)].body;
         int style = outfit > 0 && outfit < Cosmetics.Outfits.Length ? Cosmetics.Outfits[outfit].style : 0;
@@ -470,8 +484,8 @@ public static class GunArt
             if (c.a > 0f && b.s[k] >= 0f)
             {
                 Vector2 q = Local(k);
-                Color? suit = Suit(q) ? SuitColor(style, q) : null;
-                if (style == 2 && InFace(q) && Mathf.Abs(q.y - PilotEyeY) < 0.04f && Mathf.Abs(q.x) < 0.15f) suit = new Color(0.86f, 0.14f, 0.2f); // hero mask
+                Color? suit = Suit(q) ? SuitColor(style, q, view) : null;
+                if (style == 2 && view != ViewBack && InFace(q) && Mathf.Abs(q.y - PilotEyeY) < 0.04f && Mathf.Abs(q.x - fs) < 0.15f) suit = new Color(0.86f, 0.14f, 0.2f); // hero mask
                 c = Recolor(b, k, suit ?? skin);
                 c.a = src[k].a / 255f;
             }
@@ -486,9 +500,10 @@ public static class GunArt
         }
         if (style > 0)
         {
+            // cape / backpack: behind the alien, but over its back when seen from behind
             var back = OutlinedLayer(q => BackAcc(style, q), 5f);
-            if (back != null) for (int k = 0; k < px.Length; k++) px[k] = Over(px[k], back[k]);
-            var front = OutlinedLayer(q => FrontAcc(style, q), style == 2 || style == 7 ? 2.5f : 5f);
+            if (back != null) for (int k = 0; k < px.Length; k++) px[k] = view == ViewBack ? Over(back[k], px[k]) : Over(px[k], back[k]);
+            var front = OutlinedLayer(q => FrontAcc(style, q, view), style == 2 || style == 7 ? 2.5f : 5f);
             if (front != null) for (int k = 0; k < px.Length; k++) px[k] = Over(front[k], px[k]);
         }
         var tex = new Texture2D(PS, PS, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
@@ -508,12 +523,13 @@ public static class GunArt
         return s;
     }
 
-    /// <summary>In-game pilot texture: no arms and eyes (those move).</summary>
-    public static Texture2D AlienTexture(int i, int outfit = 0)
+    /// <summary>In-game pilot texture in one of the views (ViewFront/Side/Back): no arms and
+    /// eyes (those move). The side view faces right; the game mirrors it for the left.</summary>
+    public static Texture2D AlienTexture(int i, int outfit = 0, int view = ViewFront)
     {
-        int key = i * 100 + outfit;
+        int key = (i * 100 + outfit) * 4 + view;
         if (alienTex.TryGetValue(key, out var t)) return t;
-        t = BuildPilot(i, outfit, true);
+        t = BuildPilot(i, outfit, true, view);
         alienTex[key] = t;
         return t;
     }
