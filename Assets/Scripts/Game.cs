@@ -2648,9 +2648,7 @@ public class Game : MonoBehaviour
             mb.Circle(c, rWorld, 18, eyeCol, eyeCol);
             mb.Circle(c + sideW * rWorld * 0.36f + upW * rWorld * 0.22f, rWorld * 0.42f, 12, shine, shine);
         }
-        // health bar under the pilot's feet on levels with fighter bots (the gun is above its head)
-        if (!Craft && FightersFor(level) > 0)
-            HpBar(mb, feet + new Vector2(0f, -0.2f), 1.2f, charHp / Mathf.Max(1f, charMaxHp), -1.25f);
+        // (no health bar on the pilot itself: its health shows only in the HUD)
         mb.Apply(charParts.mesh);
         charParts.tr.position = new Vector3(0f, 0f, partsZ);
     }
