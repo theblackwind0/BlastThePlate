@@ -388,7 +388,7 @@ public class Game : MonoBehaviour
                 mb.Extrude(Rect(-0.12f, 0.1f, 0.12f, 0.75f), new Vector2(0, 0.42f), -0.42f, -0.18f, light, mid);
                 mb.Extrude(MeshBuilder.CirclePts(new Vector2(0, 0.92f), 0.24f, 20), new Vector2(0, 0.92f), -0.48f, -0.16f, acc, accDark);
                 mb.z = -0.49f;
-                mb.Circle(new Vector2(0, 0.92f), 0.14f, 16, Color.black, new Color(0.05f, 0f, 0.1f));
+                mb.Circle(new Vector2(0, 0.92f), 0.14f, 16, new Color(0f, 0f, 0f, 0.5f), new Color(0.05f, 0f, 0.1f, 0.5f));
                 tipLen = 1.12f;
                 break;
             case GunFx.Vortex:
@@ -465,7 +465,8 @@ public class Game : MonoBehaviour
         if (g.fx != GunFx.Tesla && g.fx != GunFx.BlackHole && g.fx != GunFx.Storm && g.fx != GunFx.Vortex && g.fx != GunFx.Photon && g.fx != GunFx.Galaxy && g.fx != GunFx.Quasar)
         {
             mb.z = -0.49f;
-            mb.Circle(new Vector2(0, tipLen - 0.03f), 0.08f, 12, Color.white, g.fx == GunFx.None ? BeamBlue : acc);
+            Color tipC = g.fx == GunFx.None ? BeamBlue : acc;
+            mb.Circle(new Vector2(0, tipLen - 0.03f), 0.08f, 12, new Color(1f, 1f, 1f, 0.5f), new Color(tipC.r, tipC.g, tipC.b, 0.5f));
         }
         mb.Apply(gunHead.mesh);
     }
@@ -2446,10 +2447,10 @@ public class Game : MonoBehaviour
     float upDmg = 1f, upWidth = 1f, upSpeed = 1f;
     bool doubleShot;
     float GunSpeed => gun.speed * upSpeed;
-    MeshObj skinDecal;
+    Material gunSkinMat; // the gun wearing a skin (LitSkin shader)
 
     /// <summary>Per-gun upgrades bought in the market (and switched on in the inventory) plus the
-    /// 2D skin painted on the barrel.</summary>
+    /// 2D skin that covers the whole gun.</summary>
     void ApplyUpgradesAndSkin()
     {
         // upgrades count in Blast only; skins and the pilot's look apply to both modes
@@ -2459,25 +2460,16 @@ public class Game : MonoBehaviour
         upSpeed = blast ? 1f + 0.1f * Cosmetics.UpActive(gunIndex, UpgradeKind.Speed) : 1f;
         doubleShot = blast && Cosmetics.UpActive(gunIndex, UpgradeKind.DoubleShot) > 0;
         int skin = Cosmetics.SkinOn(gunIndex);
-        if (skinDecal == null)
+        // the skin covers the whole gun (barrel, body and base); without one the gun keeps its
+        // own colours
+        if (skin >= 0)
         {
-            skinDecal = new MeshObj("GunSkin", new Material(texShader), 32, gunHead.tr);
-            var m = skinDecal.mesh;
-            m.vertices = new[] { new Vector3(-0.5f, 0, 0), new Vector3(0.5f, 0, 0), new Vector3(0.5f, 1, 0), new Vector3(-0.5f, 1, 0) };
-            m.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
-            m.colors = new[] { Color.white, Color.white, Color.white, Color.white };
-            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            m.RecalculateBounds();
+            if (gunSkinMat == null) gunSkinMat = new Material(Shader.Find("BlastThePlate/LitSkin"));
+            gunSkinMat.mainTexture = GunArt.SkinFullTexture(skin);
         }
-        skinDecal.go.SetActive(skin >= 0);
-        if (skin < 0) return;
-        skinDecal.mr.sharedMaterial.mainTexture = GunArt.SkinTexture(skin);
-        // sits on the front of the barrel, below the muzzle
-        float w = gun.fx == GunFx.Scalpel ? 0.1f : gun.fx == GunFx.Sniper ? 0.16f : gun.fx == GunFx.Twin || gun.fx == GunFx.Storm ? 0.4f : gun.fx == GunFx.Toxic ? 0.38f : 0.25f;
-        float top = Mathf.Max(0.5f, tipLen - 0.28f);
-        skinDecal.tr.localPosition = new Vector3(0, 0.14f, -0.5f);
-        skinDecal.tr.localRotation = Quaternion.identity;
-        skinDecal.tr.localScale = new Vector3(w, top - 0.14f, 1f);
+        Material m = skin >= 0 ? gunSkinMat : litMat;
+        gunHead.mr.sharedMaterial = m;
+        gunBase.mr.sharedMaterial = m;
     }
 
     // ------------------------------------------------------------------ the alien pilot

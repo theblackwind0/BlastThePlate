@@ -411,6 +411,13 @@ public static class Loc
         More("zh", "ch_zip_name", "薄荷绿", "ch_kask_name", "柠檬黄", "ch_kask_desc", "把小绿变成明亮的柠檬黄。", "of_kask_name", "黄金头盔", "of_kask_desc", "金色头盔边框，\n顶上有闪灯天线。", "of_alev_name", "火焰头盔", "of_alev_desc", "从头盔上升起的火焰。", "of_tac_desc", "头盔上镶宝石的金色王冠。", "of_bilim_desc", "白大褂和头盔上的护目镜。");
         More("hi", "ch_zip_name", "पुदीना हरा", "ch_kask_name", "नींबू पीला", "ch_kask_desc", "ज़िप को चमकीला नींबू पीला बनाता है।", "of_kask_name", "सुनहरा हेलमेट", "of_kask_desc", "सुनहरा हेलमेट किनारा और\nऊपर चमकता एंटीना।", "of_alev_name", "ज्वाला हेलमेट", "of_alev_desc", "हेलमेट से उठती लपटें।", "of_tac_desc", "हेलमेट पर रत्न जड़ा\nसोने का मुकुट।", "of_bilim_desc", "सफ़ेद लैब कोट और हेलमेट\nपर चश्मा।");
         More("ar", "ch_zip_name", "أخضر نعناعي", "ch_kask_name", "أصفر ليموني", "ch_kask_desc", "يلون زيب بالأصفر الليموني", "of_kask_name", "خوذة ذهبية", "of_kask_desc", "إطار خوذة ذهبي\nوهوائي مضيء", "of_alev_name", "خوذة اللهب", "of_alev_desc", "لهب يتصاعد من الخوذة", "of_tac_desc", "تاج ذهبي بجوهرة فوق الخوذة", "of_bilim_desc", "معطف مختبر أبيض ونظارات\nفوق الخوذة");
+        // skins now cover the whole gun
+        More("tr", "sk_desc", "Silahın tamamını kaplayan 2D desen.\nTek alınır, istediğin silaha takılır.", "sk_usage", "Envanterde Blast ya da Craft silahına\ntak; oyunda silahın tamamında görünür.");
+        More("en", "sk_desc", "A 2D pattern that covers the whole gun.\nBuy once, put it on any gun.", "sk_usage", "In the inventory put it on your Blast\nor Craft gun; it covers the whole gun.");
+        More("ru", "sk_desc", "2D узор на всей пушке.\nКупи один раз, ставь на любую пушку.", "sk_usage", "В инвентаре поставь на пушку для\nBlast или Craft; он покрывает всю пушку.");
+        More("zh", "sk_desc", "覆盖整把武器的 2D 图案。\n买一次，可装到任意武器。", "sk_usage", "在背包中装到爆破或工艺武器上，\n游戏中覆盖整把武器。");
+        More("hi", "sk_desc", "पूरी बंदूक पर चढ़ने वाला 2D पैटर्न।\nएक बार खरीदें, किसी भी बंदूक पर लगाएँ।", "sk_usage", "इन्वेंटरी में ब्लास्ट या क्राफ्ट बंदूक\nपर लगाएँ; पूरी बंदूक पर दिखेगा।");
+        More("ar", "sk_desc", "نقش ثنائي الأبعاد يغطي السلاح كله\nيشترى مرة ويركب على أي سلاح", "sk_usage", "ركبه في المخزون على سلاح التفجير\nأو الصياغة ليغطي السلاح كله");
         // ---- admin build only ----
         More("tr", "admin_level_tap", "ADMIN: Kilitli seviyeye dokun, açılsın", "admin_gun_tap", "ADMIN: Kilitli silah için butona dokun, ücretsiz açılsın");
         More("en", "admin_level_tap", "ADMIN: tap a locked level to unlock it", "admin_gun_tap", "ADMIN: tap the button to unlock this gun for free");

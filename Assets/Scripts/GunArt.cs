@@ -193,22 +193,19 @@ public static class GunArt
     static readonly Dictionary<int, Texture2D> skinTex = new Dictionary<int, Texture2D>();
     static readonly Dictionary<int, Sprite> skinIcons = new Dictionary<int, Sprite>();
 
-    /// <summary>Texture painted on the gun barrel in game (rounded strip with a rim).</summary>
-    public static Texture2D SkinTexture(int skin)
+    /// <summary>The skin as it covers the whole gun in game: one tile spread flat over the gun
+    /// (1.1 wide, 2.2 long in the gun's own units; see the LitSkin shader).</summary>
+    public static Texture2D SkinFullTexture(int skin)
     {
         if (skinTex.TryGetValue(skin, out var t)) return t;
-        const int W = 48, H = 128;
+        const int W = 96, H = 192;
         t = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
         var px = new Color32[W * H];
         for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++)
         {
-            float u = (x + 0.5f) / W, v = (y + 0.5f) / H;
-            float dx = Mathf.Abs(u - 0.5f) * 2f, dy = Mathf.Abs(v - 0.5f) * 2f;
-            bool inside = dx < 0.9f && dy < 0.96f;
-            Color c = SkinColor(skin, u, v);
-            c *= 0.8f + 0.35f * (1f - dx * dx); // fake cylinder shading
-            c.a = inside ? 1f : 0f;
+            Color c = SkinColor(skin, (x + 0.5f) / W, (y + 0.5f) / H);
+            c.a = 1f;
             px[y * W + x] = c;
         }
         t.SetPixels32(px); t.Apply();
@@ -216,24 +213,8 @@ public static class GunArt
         return t;
     }
 
-    /// <summary>Market/inventory icon: a tilted barrel wearing the skin.</summary>
-    public static Sprite SkinIcon(int skin)
-    {
-        if (skinIcons.TryGetValue(skin, out var s)) return s;
-        s = Paint(140, p =>
-        {
-            Vector2 q = new Vector2((p.x - p.y) * 0.7071f, (p.x + p.y) * 0.7071f);
-            if (Mathf.Abs(q.x) < 0.24f && Mathf.Abs(q.y) < 0.82f)
-            {
-                Color c = SkinColor(skin, q.x / 0.48f + 0.5f, q.y / 1.64f + 0.5f);
-                return c * (0.8f + 0.3f * (1f - Mathf.Pow(q.x / 0.24f, 2f)));
-            }
-            if (Mathf.Abs(q.x) < 0.3f && Mathf.Abs(q.y - 0.86f) < 0.08f) return new Color(0.3f, 0.32f, 0.42f);
-            return null;
-        });
-        skinIcons[skin] = s;
-        return s;
-    }
+    /// <summary>Market/inventory icon of a skin: the standard gun wearing it all over.</summary>
+    public static Sprite SkinIcon(int skin) => Icon(0, skin);
 
     // ------------------------------------------------------------------ the pilot
 
@@ -580,15 +561,13 @@ public static class GunArt
         if (g.fx == GunFx.Ember || g.fx == GunFx.BlackHole) { dark = new Color(0.1f, 0.09f, 0.12f); mid = new Color(0.25f, 0.23f, 0.3f); light = new Color(0.45f, 0.43f, 0.5f); }
         Vector2 p0 = new Vector2(-0.45f, -0.45f);
 
-        s = Paint(160, p =>
+        System.Func<Vector2, Color?> plain = p =>
         {
             Vector2 d = (p - p0) / 0.82f;
             // barrel frame: +y along the barrel
             // barrel points up-right: y along (1,1), x across it
             Vector2 q = new Vector2((d.x - d.y) * 0.7071f, (d.x + d.y) * 0.7071f);
-            Color body = skin >= 0
-                ? SkinColor(skin, Mathf.Clamp01(q.x / 0.3f + 0.5f), Mathf.Clamp01(q.y / 1.4f)) * (0.85f + 0.25f * (1f - Mathf.Abs(q.x) / 0.2f))
-                : q.x < 0 ? light : mid;
+            Color body = q.x < 0 ? light : mid;
             switch (g.fx)
             {
                 case GunFx.Sniper:
@@ -702,6 +681,19 @@ public static class GunArt
             if (rb < 0.32f) return light;
             if (rb < 0.5f) return d.y > -d.x ? mid : dark;
             return null;
+        };
+        s = Paint(160, p =>
+        {
+            var c = plain(p);
+            if (c == null || skin < 0) return c;
+            // the skin covers the whole gun, the gun's own colours only set its light and shade
+            Vector2 d = (p - p0) / 0.82f;
+            Vector2 q = new Vector2((d.x - d.y) * 0.7071f, (d.x + d.y) * 0.7071f);
+            Color k = c.Value;
+            float luma = k.r * 0.3f + k.g * 0.59f + k.b * 0.11f;
+            Color sc = SkinColor(skin, Mathf.Clamp01(q.x / 1.1f + 0.5f), Mathf.Clamp01((q.y + 0.55f) / 2.2f)) * (0.5f + 0.8f * luma);
+            sc.a = 1f;
+            return sc;
         });
         icons[cacheKey] = s;
         return s;
