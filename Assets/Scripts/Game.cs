@@ -92,8 +92,150 @@ public class Game : MonoBehaviour
 
     void DragGunTo(Vector2 screen)
     {
+        // the finger sets where to go; the pilot walks the gun there quickly (UpdateWalk)
         Vector2 w = ScreenToPlane(screen, GunZ) + gunGrabOffset;
-        gunPos = new Vector2(Mathf.Clamp(w.x, gunMin.x, gunMax.x), Mathf.Clamp(w.y, gunMin.y, gunMax.y));
+        gunGoal = new Vector2(Mathf.Clamp(w.x, gunMin.x, gunMax.x), Mathf.Clamp(w.y, gunMin.y, gunMax.y));
+        gunWalking = true;
+    }
+
+    // ---- walking: the pilot carries the gun to where it was dragged at a brisk walk, its legs
+    // stepping in turn with little dust puffs, and a marker shows where it is heading
+    Vector2 gunGoal, walkVel;
+    bool gunWalking;
+    float walkPhase, walkAmt;
+    int walkStep;
+    const float WalkSpeed = 8.5f;
+    readonly Vector3[] charFootW = new Vector3[2];
+    MeshObj walkMarker;
+    ParticleSystem dust;
+
+    void UpdateWalk()
+    {
+        float udt = Mathf.Min(Time.unscaledDeltaTime, 0.05f); // the same pace whatever the time abilities do
+        float moving = 0f;
+        walkVel = Vector2.zero;
+        if (gunWalking)
+        {
+            Vector2 to = gunGoal - gunPos;
+            float d = to.magnitude;
+            if (d < 0.015f)
+            {
+                gunPos = gunGoal;
+                if (gunFinger < 0) gunWalking = false;
+            }
+            else
+            {
+                float speed = Mathf.Min(WalkSpeed, 1.6f + d * 7f); // eases in as it arrives
+                Vector2 step = Vector2.ClampMagnitude(to, speed * udt);
+                gunPos += step;
+                walkVel = step / Mathf.Max(udt, 0.0001f);
+                moving = Mathf.Clamp01(walkVel.magnitude / 2.5f);
+            }
+        }
+        walkAmt = Mathf.MoveTowards(walkAmt, moving, udt * (moving > walkAmt ? 9f : 5f));
+        if (walkAmt > 0.01f)
+        {
+            // brisk steps, quicker the faster it goes
+            walkPhase += udt * Mathf.Lerp(11f, 21f, Mathf.Clamp01(walkVel.magnitude / WalkSpeed));
+            int stepNow = Mathf.FloorToInt(walkPhase / Mathf.PI);
+            if (stepNow != walkStep)
+            {
+                walkStep = stepNow;
+                if (walkAmt > 0.3f) FootDust(charFootW[(stepNow + 1) & 1]);
+            }
+        }
+        else walkPhase = Mathf.MoveTowards(walkPhase, Mathf.Round(walkPhase / Mathf.PI) * Mathf.PI, udt * 6f);
+
+        // the destination marker: a pulsing ring with four ticks
+        bool showMarker = gunWalking && state == GameState.Playing && (gunGoal - gunPos).magnitude > 0.25f;
+        if (walkMarker == null)
+        {
+            walkMarker = new MeshObj("WalkMarker", mat, 28);
+            var mb = new MeshBuilder();
+            mb.Ring(MeshBuilder.CirclePts(Vector2.zero, 0.86f, 40), MeshBuilder.CirclePts(Vector2.zero, 1f, 40), new Color(1f, 0.86f, 0.35f, 0.9f), new Color(1f, 0.86f, 0.35f, 0.9f));
+            for (int k = 0; k < 4; k++)
+            {
+                float a = k * Mathf.PI / 2f;
+                Vector2 d = new Vector2(Mathf.Cos(a), Mathf.Sin(a)), n = new Vector2(-d.y, d.x);
+                Color tc = new Color(1f, 0.95f, 0.7f, 1f);
+                Vector2 p0 = d * 1.08f - n * 0.07f, p1 = d * 1.38f - n * 0.07f, p2 = d * 1.38f + n * 0.07f, p3 = d * 1.08f + n * 0.07f;
+                mb.Quad3(p0, p1, p2, p3, Vector3.back, tc, tc, tc, tc);
+            }
+            mb.Circle(Vector2.zero, 0.8f, 32, new Color(1f, 0.86f, 0.35f, 0.18f), new Color(1f, 0.86f, 0.35f, 0.02f));
+            mb.Apply(walkMarker.mesh);
+        }
+        if (walkMarker.go.activeSelf != showMarker) walkMarker.go.SetActive(showMarker);
+        if (showMarker)
+        {
+            float pulse = 1f + 0.08f * Mathf.Sin(Time.unscaledTime * 9f);
+            walkMarker.tr.position = new Vector3(gunGoal.x, gunGoal.y, GunZ + 0.05f);
+            walkMarker.tr.rotation = Quaternion.Euler(0, 0, Time.unscaledTime * 60f);
+            walkMarker.tr.localScale = Vector3.one * 0.42f * GunScale * pulse;
+        }
+    }
+
+    /// <summary>A small puff of dust where a foot lands.</summary>
+    void FootDust(Vector3 at)
+    {
+        if (dust == null) dust = CreateDust();
+        Color c = bg != null ? Color.Lerp(bg.Current.bottom, Color.white, 0.6f) : new Color(0.9f, 0.9f, 0.9f);
+        for (int i = 0; i < 4; i++)
+        {
+            c.a = Random.Range(0.45f, 0.7f);
+            var ep = new ParticleSystem.EmitParams
+            {
+                position = at + new Vector3(Random.Range(-0.12f, 0.12f), Random.Range(-0.03f, 0.05f), 0.05f),
+                velocity = new Vector3(Random.Range(-0.9f, 0.9f) - walkVel.x * 0.08f, Random.Range(0.2f, 0.6f), 0f),
+                startColor = c,
+                startSize = Random.Range(0.16f, 0.26f),
+                startLifetime = Random.Range(0.35f, 0.55f),
+            };
+            dust.Emit(ep, 1);
+        }
+    }
+
+    ParticleSystem CreateDust()
+    {
+        var go = new GameObject("Dust");
+        go.SetActive(false);
+        var ps = go.AddComponent<ParticleSystem>();
+        var main = ps.main;
+        main.loop = true; main.playOnAwake = true; main.duration = 5f;
+        main.startSpeed = 0f; main.gravityModifier = -0.05f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 300;
+        var em = ps.emission; em.enabled = false;
+        var sh = ps.shape; sh.enabled = false;
+        var col = ps.colorOverLifetime;
+        col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+            new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0, 1) });
+        col.color = new ParticleSystem.MinMaxGradient(g);
+        var sol = ps.sizeOverLifetime;
+        sol.enabled = true;
+        sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 0.6f, 1, 1.6f));
+        var lim = ps.limitVelocityOverLifetime;
+        lim.enabled = true; lim.limit = 0.2f; lim.dampen = 0.08f;
+        var r = go.GetComponent<ParticleSystemRenderer>();
+        var dm = new Material(texShader);
+        const int S = 32;
+        var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var px = new Color32[S * S];
+        for (int y = 0; y < S; y++)
+        for (int x = 0; x < S; x++)
+        {
+            float d = new Vector2(x + 0.5f - S * 0.5f, y + 0.5f - S * 0.5f).magnitude / (S * 0.5f);
+            px[y * S + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(1f - d) * Mathf.Clamp01(1f - d) * 255));
+        }
+        tex.SetPixels32(px); tex.Apply();
+        dm.mainTexture = tex;
+        r.sharedMaterial = dm;
+        r.renderMode = ParticleSystemRenderMode.Billboard;
+        r.sortingOrder = 31; // over the pilot's shadow, behind the pilot
+        go.SetActive(true);
+        ps.Play();
+        return ps;
     }
     bool wasFiring;
     float energy = 1f, hapticTimer;
@@ -160,7 +302,7 @@ public class Game : MonoBehaviour
         AudioListener.volume = PlayerPrefs.GetInt("sound", 1) == 1 ? 1f : 0f;
         // automated test runs (batch mode, screenshot tours) stay completely silent
         foreach (var arg in System.Environment.GetCommandLineArgs())
-            if (arg == "-autotour" || arg == "-autoshot" || arg == "-mute") { AudioListener.volume = 0f; AudioListener.pause = true; }
+            if (arg == "-autotour" || arg == "-autoshot" || arg == "-introtour" || arg == "-mute") { AudioListener.volume = 0f; AudioListener.pause = true; }
         if (Application.isBatchMode) { AudioListener.volume = 0f; AudioListener.pause = true; }
         Haptics.Enabled = PlayerPrefs.GetInt("vibration", 1) == 1;
         Application.targetFrameRate = 60;
@@ -195,6 +337,7 @@ public class Game : MonoBehaviour
         {
             if (args[i] == "-autoshot") ui.StartCoroutine(AutoShot(args[i + 1]));
             if (args[i] == "-autotour") ui.StartCoroutine(AutoTour(args[i + 1]));
+            if (args[i] == "-introtour") ui.StartCoroutine(IntroTour(args[i + 1]));
         }
     }
 
@@ -1354,6 +1497,7 @@ public class Game : MonoBehaviour
         List<Vector2> protect = null; // the precomputed zones protect the clean shape
         float cRadius = CraftRadius * Mathf.Clamp(gun.width * upWidth, 0.75f, 1.6f) * Mathf.Sqrt(cp);
         if (gun.fx == GunFx.Vortex) { vortexHold += dt; cRadius *= 1f + 0.5f * Mathf.Min(1f, vortexHold); }
+        if (megaT > 0f) cRadius *= 1.5f; // Dev Işın
         float cDps = CraftDps * cp * gun.damage * upDmg * PulseFactor(dt, out bool pulseOn) * (rapidT > 0f ? 2f : 1f);
         bool twin = gun.fx == GunFx.Twin || doubleShot;
         Vector2 p2 = p;
@@ -1401,7 +1545,7 @@ public class Game : MonoBehaviour
         // beam visuals: a calm cutting beam in the gun's colour (standard gun: green)
         Color beamCol = BeamColor(false);
         float vis = gun.fx == GunFx.Pulsar ? (pulseOn ? 1.3f : 0.4f) : 1f;
-        float r0 = 0.15f * Mathf.Clamp(gun.width, 0.75f, 1.5f);
+        float r0 = 0.15f * Mathf.Clamp(gun.width, 0.75f, 1.5f) * (megaT > 0f ? 1.6f : 1f);
         DrawBeam(beamGlow, beamCore, impact, tip, p, (p - tip).normalized, r0, beamCol, hit, vis);
         if (twin)
         {
@@ -1484,7 +1628,7 @@ public class Game : MonoBehaviour
     float BeamRadiusBase(int pw) => (pw == 2 ? 0.34f : 0.24f) * cfg.beamRadius;
     float BeamDpsBase(int pw) => (pw == 2 ? 90f : 60f) * cfg.beamPower;
     // the player's slider: higher = faster but wider (less precise) cutting
-    float BeamRadius(int pw) => BeamRadiusBase(1) * BeamBoostRadius * Mathf.Sqrt(EffectivePower) * gun.width * upWidth;
+    float BeamRadius(int pw) => BeamRadiusBase(1) * BeamBoostRadius * Mathf.Sqrt(EffectivePower) * gun.width * upWidth * (megaT > 0f ? 1.7f : 1f);
     float BeamDps(int pw) => BeamDpsBase(1) * BeamBoostDps * EffectivePower * gun.damage * upDmg;
 
     float userPower = 1f;
@@ -1576,6 +1720,7 @@ public class Game : MonoBehaviour
             HandleControls(dt);
             cryoSlow = false;
             if (lockTimer > 0f) lockTimer = Mathf.Max(0f, lockTimer - dt);
+            UpdateWalk();
             HandleGun(dt);
             UpdateEmbers(dt);
             UpdateAbilities();
@@ -1594,6 +1739,9 @@ public class Game : MonoBehaviour
         else
         {
             StopBeam();
+            walkAmt = 0f; walkVel = Vector2.zero;
+            if (state != GameState.Paused) gunWalking = false;
+            if (walkMarker != null && walkMarker.go.activeSelf) walkMarker.go.SetActive(false);
             // a 2x time ability never outlives its level
             if (state != GameState.Paused && (warpT > 0f || slowT > 0f)) { warpT = slowT = 0f; Time.timeScale = 1f; }
             if (bot != null && bot.go.activeSelf && state != GameState.Paused) { bot.go.SetActive(false); botBeam.go.SetActive(false); }
@@ -1870,7 +2018,8 @@ public class Game : MonoBehaviour
     /// <summary>Damage to the piece in Blast, per cell: easy on the excess, hard on the shape.</summary>
     void BlastDamage(Vector2 local, float r, float amount, bool edgesOnly)
     {
-        piece.Damage(local, r, amount * ExcessEase, removedCells, edgesOnly, InsideResist / ExcessEase);
+        // Hassas Kesim: while it runs the shape itself takes no damage at all
+        piece.Damage(local, r, amount * ExcessEase, removedCells, edgesOnly, precT > 0f ? 0f : InsideResist / ExcessEase);
     }
 
     /// <summary>Debris, haptics and the Kara Delik crumb score for the cells just removed.</summary>
@@ -2312,7 +2461,8 @@ public class Game : MonoBehaviour
     {
         bool fast = ui.drop.held || Input.GetKey(KeyCode.DownArrow);
         // Kriyo: while its beam touches the piece, the piece falls 30% slower
-        shapePos.y -= curSpeed * (fast ? 5f : cryoSlow ? 0.7f : 1f) * dt;
+        // Dondurucu: the piece hangs frozen in the air while it runs
+        shapePos.y -= curSpeed * (freezeT > 0f && !jokerPiece ? 0f : fast ? 5f : cryoSlow ? 0.7f : 1f) * dt;
         bool landed = shapePos.y <= moldY;
         if (landed) shapePos.y = moldY;
         ApplyShapeTransform();
@@ -2321,7 +2471,7 @@ public class Game : MonoBehaviour
         guide.tr.position = new Vector3(moldX, shapePos.y, PieceZ - 0.05f);
         guide.tr.rotation = Quaternion.Euler(0, 0, moldRot);
         guide.tr.localScale = Vector3.one * moldScale;
-        float pulse = cfg.guideAlpha * (0.75f + 0.25f * Mathf.Sin(Time.time * 5f));
+        float pulse = Mathf.Max(cfg.guideAlpha, precT > 0f ? 0.95f : 0f) * (0.75f + 0.25f * Mathf.Sin(Time.time * 5f));
         if (guideBase != null)
         {
             if (guideCols == null || guideCols.Length != guideBase.Length) guideCols = new Color[guideBase.Length];
@@ -2563,8 +2713,49 @@ public class Game : MonoBehaviour
     int charView = GunArt.ViewBack, charShownKey = -1;
     bool charLeft;
     float charLean, charTurn;
-    static readonly Vector2[] UvRight = { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
-    static readonly Vector2[] UvLeft = { new Vector2(1, 0), new Vector2(0, 0), new Vector2(0, 1), new Vector2(1, 1) };
+    // the pilot quad is cut in three: the two legs (each one can step) and the body above them
+    const float LegCut = -0.383f, LegOverlap = 0.035f;
+    readonly Vector3[] charVerts = new Vector3[12];
+    readonly Vector2[] charUvs = new Vector2[12];
+    readonly Vector2[] legOff = new Vector2[2];
+    bool charMirror, charMirrorWant, charUvSet;
+
+    /// <summary>Rebuilds the pilot's three quads: legs moved by legOff, the body raised by
+    /// bodyBob; mirror flips the art (the side view facing left).</summary>
+    void UpdatePilotMesh(float bodyBob, bool mirror, bool force = false)
+    {
+        // a leg keeps its top where it joins the body (no seam) and only its foot moves: lifted
+        // (the leg shortens like a bent knee) and swung forward or back
+        for (int k = 0; k < 2; k++)
+        {
+            PilotQuad(k, k == 0 ? -0.5f : 0f, -0.5f, k == 0 ? 0f : 0.5f, LegCut + LegOverlap, Vector2.zero, mirror);
+            charVerts[k * 4] += (Vector3)legOff[k];
+            charVerts[k * 4 + 1] += (Vector3)legOff[k];
+        }
+        PilotQuad(2, -0.5f, LegCut, 0.5f, 0.5f, new Vector2(0f, bodyBob), mirror);
+        var m = character.mesh;
+        m.vertices = charVerts;
+        if (force || !charUvSet || mirror != charMirror)
+        {
+            charMirror = mirror; charUvSet = true;
+            m.uv = charUvs;
+        }
+    }
+
+    void PilotQuad(int q, float x0, float y0, float x1, float y1, Vector2 off, bool mirror)
+    {
+        int b = q * 4;
+        charVerts[b] = new Vector3(x0 + off.x, y0 + off.y, 0f);
+        charVerts[b + 1] = new Vector3(x1 + off.x, y0 + off.y, 0f);
+        charVerts[b + 2] = new Vector3(x1 + off.x, y1 + off.y, 0f);
+        charVerts[b + 3] = new Vector3(x0 + off.x, y1 + off.y, 0f);
+        float u0 = x0 + 0.5f, u1 = x1 + 0.5f;
+        if (mirror) { u0 = 1f - u0; u1 = 1f - u1; }
+        charUvs[b] = new Vector2(u0, y0 + 0.5f);
+        charUvs[b + 1] = new Vector2(u1, y0 + 0.5f);
+        charUvs[b + 2] = new Vector2(u1, y1 + 0.5f);
+        charUvs[b + 3] = new Vector2(u0, y1 + 0.5f);
+    }
 
     void SetupCharacterForLevel()
     {
@@ -2572,11 +2763,20 @@ public class Game : MonoBehaviour
         {
             character = new MeshObj("Alien", new Material(texShader), 33);
             var m = character.mesh;
-            m.vertices = new[] { new Vector3(-0.5f, -0.5f, 0), new Vector3(0.5f, -0.5f, 0), new Vector3(0.5f, 0.5f, 0), new Vector3(-0.5f, 0.5f, 0) };
-            m.uv = UvRight;
-            m.colors = new[] { Color.white, Color.white, Color.white, Color.white };
-            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            m.RecalculateBounds();
+            UpdatePilotMesh(0f, false, true);
+            var cols = new Color[12];
+            for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+            m.colors = cols;
+            // legs first, the body last: a lifted leg slides up behind the body
+            var tris = new int[18];
+            for (int q = 0; q < 3; q++)
+            {
+                int b = q * 4;
+                tris[q * 6] = b; tris[q * 6 + 1] = b + 2; tris[q * 6 + 2] = b + 1;
+                tris[q * 6 + 3] = b; tris[q * 6 + 4] = b + 3; tris[q * 6 + 5] = b + 2;
+            }
+            m.triangles = tris;
+            m.bounds = new Bounds(Vector3.zero, Vector3.one * 2f);
             charShadow = new MeshObj("AlienShadow", mat, 29);
             var mb = new MeshBuilder();
             mb.Circle(Vector2.zero, 0.5f, 20, new Color(0, 0, 0, 0.35f), new Color(0, 0, 0, 0f));
@@ -2666,7 +2866,6 @@ public class Game : MonoBehaviour
         Vector2 dir = new Vector2(Mathf.Cos(gunAngle * Mathf.Deg2Rad), Mathf.Sin(gunAngle * Mathf.Deg2Rad));
         Vector2 gunSide = new Vector2(dir.y, -dir.x); // the gun's right
         int ci = Cosmetics.CharEquipped, oi = Cosmetics.OutfitEquipped;
-        int style = oi > 0 && oi < Cosmetics.Outfits.Length ? Cosmetics.Outfits[oi].style : 0;
 
         // ---- facing: pick the view for the gun's direction; a quick squash hides the switch
         float a = Mathf.DeltaAngle(0f, gunAngle);
@@ -2681,7 +2880,7 @@ public class Game : MonoBehaviour
         {
             charView = view; charLeft = left; charShownKey = wantKey;
             character.mr.sharedMaterial.mainTexture = GunArt.AlienTexture(ci, oi, view);
-            character.mesh.uv = view == GunArt.ViewSide && left ? UvLeft : UvRight;
+            charMirrorWant = view == GunArt.ViewSide && left;
         }
         // a slight lean toward the gun's direction within the view
         float leanTo = charView == GunArt.ViewBack ? (a - 90f) * 0.3f
@@ -2698,14 +2897,29 @@ public class Game : MonoBehaviour
         float baseR = 0.5f * GunScale;
         float breathe = 1f + Mathf.Sin(t * 3f) * 0.02f;
         float sx = CharSize * (2f - breathe) * (1f - 0.3f * Mathf.Sin(charTurn * Mathf.PI)), sy = CharSize * breathe;
+
+        // ---- walking: the legs step in turn (a lifted foot swings forward), the body bobs on
+        // every step and the pilot leans into the walk
+        float wa = walkAmt, ph = walkPhase;
+        float wdir = Mathf.Abs(walkVel.x) > 0.3f ? Mathf.Sign(walkVel.x) : 1f;
+        float swingAmp = charView == GunArt.ViewSide ? 0.045f : 0.024f;
+        for (int k = 0; k < 2; k++)
+        {
+            float f = ph + k * Mathf.PI;
+            legOff[k] = new Vector2(-Mathf.Cos(f) * swingAmp * wa * wdir, Mathf.Max(0f, Mathf.Sin(f)) * 0.05f * wa);
+        }
+        float bodyBob = Mathf.Abs(Mathf.Sin(ph)) * 0.022f * wa;
+        sy *= 1f + 0.03f * Mathf.Cos(ph * 2f) * wa;
+        UpdatePilotMesh(bodyBob, charMirrorWant);
         float dist = baseR + CharGap + PilotReach(dir, charLean, CharSize, CharSize);
         Vector2 p = pivot - dir * dist - PilotVec(CharAnchor, charLean, CharSize, CharSize); // the quad's centre
-        float rotZ = charLean + Mathf.Sin(t * 2.3f) * 1.5f + charKnock.x * -20f;
+        float rotZ = charLean + Mathf.Sin(t * 2.3f) * 1.5f + charKnock.x * -20f - Mathf.Clamp(walkVel.x * 1.2f, -9f, 9f) * wa;
         character.tr.position = new Vector3(p.x, p.y, GunZ + 0.6f);
         character.tr.rotation = Quaternion.Euler(Tilt, 0, rotZ);
         character.tr.localScale = new Vector3(sx, sy, 1f);
         charPos = p + PilotVec(new Vector2(0f, CharHelmetY), charLean, CharSize, CharSize);
         Vector2 feet = character.tr.TransformPoint(new Vector3(0f, -0.5f, 0f));
+        for (int k = 0; k < 2; k++) charFootW[k] = character.tr.TransformPoint(new Vector3(k == 0 ? -0.09f : 0.09f, -0.47f, 0f));
         charShadow.tr.position = new Vector3(feet.x, feet.y - 0.05f, GunZ + 0.7f);
         charShadow.tr.localScale = new Vector3(1.2f, 0.36f, 1f);
         charFlash = Mathf.Max(0f, charFlash - step);
@@ -2741,7 +2955,7 @@ public class Game : MonoBehaviour
         const float armsZ = GunZ - 0.2f;  // above the hover deck (top at -0.16), under the fins
         const float fistZ = GunZ - 0.58f; // on top of the housing and fins (fronts at -0.46/-0.51)
         Vector2 gunC = gunHead.tr.position;
-        Vector2 C = new Vector2(0f, CharHelmetY);
+        Vector2 C = new Vector2(0f, CharHelmetY + bodyBob);
         Vector2[] gw = armGw, gl = armGl;
         for (int k = 0; k < 2; k++)
         {
@@ -2812,7 +3026,6 @@ public class Game : MonoBehaviour
         for (int k = 0; k < 2 && charView != GunArt.ViewBack; k++)
         {
             float ex = k == 0 ? -GunArt.PilotEyeX : GunArt.PilotEyeX;
-            if (style == 4 && k == 0) continue; // that eye is under the pirate's patch
             float er = rWorld;
             if (charView == GunArt.ViewSide)
             {
@@ -2820,7 +3033,7 @@ public class Game : MonoBehaviour
                 if (k == 0) er *= 0.85f; // the far eye
                 if (charLeft) ex = -ex;  // the side art is mirrored for the left
             }
-            Vector3 ec = character.tr.TransformPoint(new Vector3(ex, GunArt.PilotEyeY, 0f));
+            Vector3 ec = character.tr.TransformPoint(new Vector3(ex, GunArt.PilotEyeY + bodyBob, 0f));
             mb.z = ec.z - 0.02f - partsZ; // on the pilot's face
             if (blinkLeft > 0f)
             {
@@ -3368,6 +3581,13 @@ public class Game : MonoBehaviour
         f.hitFlash = 0.12f;
         BotHitFx(f.pos, new Color(1f, 0.55f, 0.3f));
         if (f.hp > 0f) return;
+        KillFighter(f);
+        StopBeam();
+    }
+
+    /// <summary>A fighter breaks apart: points, explosion, and a long pause before the next visit.</summary>
+    void KillFighter(Fighter f)
+    {
         f.alive = false;
         f.locked = false; f.fireT = 0f; f.leaving = false;
         f.dieT = BotArt.Duration(BotArt.Anim.Death); // the break-apart animation plays in UpdateFighters
@@ -3383,7 +3603,6 @@ public class Game : MonoBehaviour
         Haptics.Pulse(40);
         shake = Mathf.Max(shake, 0.15f);
         ui.Popup("+" + pts, new Vector3(f.pos.x, f.pos.y, GunZ), new Color(1f, 0.6f, 0.5f));
-        StopBeam();
     }
 
     int WorkerAt(Vector2 screen)
@@ -3420,14 +3639,20 @@ public class Game : MonoBehaviour
         w.hasTarget = false;
         BotHitFx(wp, new Color(1f, 0.85f, 0.3f));
         if (w.hp > 0f) return;
+        KillWorker(w, wp);
+        StopBeam();
+    }
+
+    void KillWorker(Worker w, Vector2 wp)
+    {
         w.gone = true;
         w.m.go.SetActive(false);
+        if (w.shadow.go.activeSelf) w.shadow.go.SetActive(false);
         BotExplosion(wp, 0.9f);
         score += 10;
         ui.UpdateHud(level, score, lives, combo);
         RefreshLiveGold();
         ui.Popup("+10", new Vector3(wp.x, wp.y, PieceZ), new Color(1f, 0.9f, 0.5f));
-        StopBeam();
     }
 
     /// <summary>While a bot is under the beam: sparks flying off, a white-hot core and a ring.</summary>
@@ -3593,7 +3818,7 @@ public class Game : MonoBehaviour
     // ------------------------------------------------------------------ abilities
 
     int gunIndex;
-    float rapidT, warpT, slowT;
+    float rapidT, warpT, slowT, shieldT, megaT, freezeT, precT, freezeFx;
     bool botActive, slowMo;
     readonly List<int> levelAbilities = new List<int>();
     float BaseTimeScale => warpT > 0f ? 2f : slowT > 0f ? 0.5f : 1f;
@@ -3601,13 +3826,13 @@ public class Game : MonoBehaviour
     /// <summary>The abilities attached to the gun in use become buttons for this level.</summary>
     void SetupAbilitiesForLevel()
     {
-        rapidT = warpT = slowT = 0f;
+        rapidT = warpT = slowT = shieldT = megaT = freezeT = precT = 0f;
         botActive = false;
         slowMo = false;
         if (bot != null) bot.go.SetActive(false);
         levelAbilities.Clear();
         for (int i = 0; i < Abilities.All.Length; i++)
-            if (Abilities.OnGun(gunIndex, i) && Abilities.Count(i) > 0) levelAbilities.Add(i);
+            if (Abilities.OnGun(gunIndex, i) && Abilities.Count(i) > 0 && !(Craft && Abilities.Get(i).blastOnly)) levelAbilities.Add(i);
         ui.SetupAbilities(levelAbilities);
         foreach (int i in levelAbilities) ui.UpdateAbility(i, Abilities.Count(i), 0f);
     }
@@ -3623,6 +3848,14 @@ public class Game : MonoBehaviour
             case AbilityKind.TimeWarp: ok = warpT <= 0f && slowT <= 0f; break;
             case AbilityKind.SlowTime: ok = slowT <= 0f && warpT <= 0f; break;
             case AbilityKind.Joker: ok = shapeActive && !jokerPiece; break;
+            case AbilityKind.Shield: ok = shieldT <= 0f && !Craft; break;
+            case AbilityKind.MegaBeam: ok = megaT <= 0f; break;
+            case AbilityKind.Freeze: ok = freezeT <= 0f && shapeActive && !jokerPiece; break;
+            case AbilityKind.Precision: ok = precT <= 0f && !Craft; break;
+            case AbilityKind.Emp:
+                ok = !Craft && EnemyBotsOnScreen() > 0;
+                if (!ok) ui.Feedback(Loc.T("emp_none"), new Color(1f, 1f, 1f, 0.9f));
+                break;
             default: ok = !botActive; break;
         }
         if (!ok || !Abilities.Use(i)) { sfx.Play(sfx.click, 0.5f); return; }
@@ -3648,13 +3881,75 @@ public class Game : MonoBehaviour
                 UseJoker();
                 ui.Feedback(Loc.T("joker_fb"), a.color);
                 break;
+            case AbilityKind.Shield:
+                shieldT = a.duration;
+                charInvuln = Mathf.Max(charInvuln, shieldT);
+                AddRing(charPos, a.color, 2.4f, 0.5f);
+                ui.Feedback(Loc.T("shield_on"), a.color);
+                break;
+            case AbilityKind.MegaBeam:
+                megaT = a.duration;
+                AddRing(GunTip(), a.color, 1.8f, 0.4f);
+                ui.Feedback(Loc.T("mega_on"), a.color);
+                break;
+            case AbilityKind.Freeze:
+                freezeT = a.duration;
+                freezeFx = 0f;
+                FreezeBurst(40);
+                ui.Feedback(Loc.T("freeze_on"), a.color);
+                break;
+            case AbilityKind.Precision:
+                precT = a.duration;
+                ui.Feedback(Loc.T("prec_on"), a.color);
+                break;
+            case AbilityKind.Emp:
+                UseEmp(a.color);
+                ui.Feedback(Loc.T("emp_on"), a.color);
+                break;
             default:
                 botActive = true;
                 botPos = gunPos + new Vector2(gunPos.x > 0 ? -2f : 2f, 0.5f);
                 ui.Feedback(Loc.T("bot_on"), a.color);
                 break;
         }
-        ui.UpdateAbility(i, Abilities.Count(i), a.kind == AbilityKind.Bot || a.kind == AbilityKind.Joker ? (a.kind == AbilityKind.Bot ? 1f : 0f) : 1f);
+        ui.UpdateAbility(i, Abilities.Count(i), a.kind == AbilityKind.Bot ? 1f : a.kind == AbilityKind.Joker || a.kind == AbilityKind.Emp ? 0f : 1f);
+    }
+
+    /// <summary>Worker and fighter bots that are on screen right now.</summary>
+    int EnemyBotsOnScreen()
+    {
+        int n = 0;
+        foreach (var w in workers) if (w.m.go.activeSelf && !w.gone) n++;
+        foreach (var f in fighters) if (f.alive && f.m.go.activeSelf) n++;
+        return n;
+    }
+
+    /// <summary>Şok Dalgası: a shockwave rolls out from the pilot and knocks every bot on the
+    /// screen out at once (each still counts as a kill).</summary>
+    void UseEmp(Color col)
+    {
+        Vector2 from = charPos;
+        AddRing(from, col, 9f, 0.7f);
+        AddRing(from, Color.white, 6f, 0.45f);
+        shake = Mathf.Max(shake, 0.3f);
+        Haptics.Pulse(60);
+        for (int q = 0; q < 40; q++)
+            Emit(from, Random.insideUnitCircle.normalized * Random.Range(4f, 9f), Color.Lerp(col, Color.white, Random.value * 0.6f), Random.Range(0.06f, 0.14f), Random.Range(0.4f, 0.8f));
+        foreach (var w in workers)
+            if (w.m.go.activeSelf && !w.gone) KillWorker(w, piece.tr.TransformPoint(w.local));
+        foreach (var f in fighters)
+            if (f.alive && f.m.go.activeSelf) KillFighter(f);
+    }
+
+    /// <summary>Frost sparkles around the frozen piece.</summary>
+    void FreezeBurst(int n)
+    {
+        if (!shapeActive) return;
+        for (int q = 0; q < n; q++)
+        {
+            Vector2 p = (Vector2)shapePos + Random.insideUnitCircle * piece.half * 1.05f;
+            Emit(p, Random.insideUnitCircle * 0.6f + Vector2.up * 0.3f, Color.Lerp(new Color(0.62f, 0.9f, 1f), Color.white, Random.value), Random.Range(0.05f, 0.12f), Random.Range(0.5f, 1f));
+        }
     }
 
     bool jokerPiece;
@@ -3689,6 +3984,30 @@ public class Game : MonoBehaviour
             slowT = Mathf.Max(0f, slowT - udt);
             if (!slowMo) Time.timeScale = BaseTimeScale;
             UpdateAbilityRing(AbilityKind.SlowTime, slowT);
+        }
+        if (shieldT > 0f)
+        {
+            shieldT = Mathf.Max(0f, shieldT - udt);
+            charInvuln = Mathf.Max(charInvuln, shieldT);
+            UpdateAbilityRing(AbilityKind.Shield, shieldT);
+        }
+        if (megaT > 0f)
+        {
+            megaT = Mathf.Max(0f, megaT - udt);
+            UpdateAbilityRing(AbilityKind.MegaBeam, megaT);
+        }
+        if (precT > 0f)
+        {
+            precT = Mathf.Max(0f, precT - udt);
+            UpdateAbilityRing(AbilityKind.Precision, precT);
+        }
+        if (freezeT > 0f)
+        {
+            freezeT = Mathf.Max(0f, freezeT - udt);
+            if (!shapeActive || jokerPiece) freezeT = 0f;
+            freezeFx -= udt;
+            if (freezeFx <= 0f) { freezeFx = 0.12f; FreezeBurst(3); }
+            UpdateAbilityRing(AbilityKind.Freeze, freezeT);
         }
     }
 
@@ -4047,9 +4366,13 @@ public class Game : MonoBehaviour
     {
         if (!Application.isBatchMode) { ScreenCapture.CaptureScreenshot(path); return; }
         int w = Screen.width, h = Screen.height;
-        var canvas = FindAnyObjectByType<Canvas>();
         var rt = new RenderTexture(w, h, 24);
-        if (canvas != null) { canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cam; canvas.planeDistance = 1.2f; }
+        foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+        {
+            if (!canvas.isRootCanvas) continue;
+            canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cam;
+            canvas.planeDistance = canvas.sortingOrder >= 500 ? 1.1f : 1.2f; // the intro above the rest
+        }
         Canvas.ForceUpdateCanvases();
         cam.targetTexture = rt;
         cam.Render();
@@ -4062,6 +4385,23 @@ public class Game : MonoBehaviour
         cam.targetTexture = null;
         Destroy(rt);
         Destroy(tex);
+    }
+
+    /// <summary>Screenshots of the opening intro at fixed moments (it runs on a fixed step).</summary>
+    IEnumerator IntroTour(string p)
+    {
+        float[] at = { 0.45f, 0.75f, 1.05f, 1.6f, 2.25f, 3.1f, 4.2f, 5.0f };
+        int k = 0;
+        float guard = 0f;
+        while (k < at.Length && guard < 30f)
+        {
+            guard += Time.unscaledDeltaTime;
+            float c = ui.IntroClock;
+            if (c < 0f && k > 0) break;
+            if (c >= at[k]) { Capture(p + "_intro" + k + ".png"); k++; }
+            yield return null;
+        }
+        Application.Quit();
     }
 
     /// <summary>Automated tour for testing: menu, market, inventory, settings, a Blast and a
@@ -4144,6 +4484,16 @@ public class Game : MonoBehaviour
             yield return new WaitForSecondsRealtime(3.5f);
             OnUseAbility(3); // helper bot
             OnUseAbility(0); // 2x fire
+            OnUseAbility(5); // mega beam
+            // walk: send the pilot off to the side and catch it mid-stride
+            gunGoal = new Vector2(Mathf.Clamp(gunPos.x + (gunPos.x > 0f ? -3f : 3f), gunMin.x, gunMax.x), Mathf.Clamp(gunPos.y - 0.5f, gunMin.y, gunMax.y));
+            gunWalking = true;
+            yield return new WaitForSecondsRealtime(0.2f);
+            Capture(p + run.Item3 + "_walk.png");
+            yield return new WaitForSecondsRealtime(0.08f);
+            Capture(p + run.Item3 + "_walk2.png");
+            yield return new WaitForSecondsRealtime(0.6f);
+            if (!Craft) OnUseAbility(6); // freeze
             float t = 0;
             Vector2 cur = shapePos;
             while (t < 3f && shapeActive)
@@ -4185,6 +4535,7 @@ public class Game : MonoBehaviour
         foreach (var w in workers) { w.gone = false; w.delay = 0f; }
         yield return new WaitForSecondsRealtime(2.6f);
         Capture(p + "_7bots.png");
+        OnUseAbility(9); // shield
         foreach (var f in fighters) if (f.alive && !f.locked && f.fireT <= 0f) { f.cooldown = LockTime; f.shotsLeft = Mathf.Max(1, f.shotsLeft); }
         yield return new WaitForSecondsRealtime(0.45f);
         Capture(p + "_7bots_lock.png");
@@ -4193,6 +4544,12 @@ public class Game : MonoBehaviour
         if (fighters.Count > 0 && fighters[0].alive) { fighters[0].hp = 0.001f; ShootFighter(0.02f, 0); }
         yield return new WaitForSecondsRealtime(0.3f);
         Capture(p + "_7bots_die.png");
+        foreach (var w in workers) { w.gone = false; w.delay = 0f; }
+        foreach (var f in fighters) f.respawn = 0f;
+        yield return new WaitForSecondsRealtime(1.2f);
+        OnUseAbility(8); // shockwave
+        yield return new WaitForSecondsRealtime(0.15f);
+        Capture(p + "_7bots_emp.png");
         yield return new WaitForSecondsRealtime(0.3f);
         Application.Quit();
     }

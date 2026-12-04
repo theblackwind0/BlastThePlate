@@ -39,4 +39,29 @@ public static class ArtTest
         Debug.Log("ARTTEST -> " + outPath);
         if (Application.isBatchMode) EditorApplication.Exit(0);
     }
+
+    /// <summary>Every outfit as market icon and in the three in-game views, plus the ability
+    /// icons: -executeMethod ArtTest.Pilots -artOut &lt;png&gt;.</summary>
+    public static void Pilots()
+    {
+        string outPath = "Pilots.png";
+        var args = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-artOut") outPath = args[i + 1];
+        const int S = 200;
+        int cols = Mathf.Max(Cosmetics.Outfits.Length, Abilities.All.Length), rows = 5;
+        var sheet = new Texture2D(S * cols, S * rows, TextureFormat.RGBA32, false);
+        var px = new Color[sheet.width * sheet.height];
+        for (int i = 0; i < px.Length; i++) px[i] = new Color(0.55f, 0.72f, 0.86f);
+        sheet.SetPixels(px);
+        for (int i = 0; i < Cosmetics.Outfits.Length; i++)
+        {
+            Blit(sheet, GunArt.AlienIcon(0, i).texture, i * S + 6, 4 * S + 6, S - 12);
+            for (int v = 0; v < 3; v++) Blit(sheet, GunArt.AlienTexture(0, i, v), i * S + 6, (3 - v) * S + 6, S - 12);
+        }
+        for (int i = 0; i < Abilities.All.Length; i++) Blit(sheet, GunArt.Ability(i).texture, i * S + 30, 30, S - 60);
+        sheet.Apply();
+        File.WriteAllBytes(outPath, sheet.EncodeToPNG());
+        Debug.Log("PILOTS -> " + outPath);
+        if (Application.isBatchMode) EditorApplication.Exit(0);
+    }
 }

@@ -144,7 +144,7 @@ public static class Progress
     }
 }
 
-public enum AbilityKind { Rapid, Joker, TimeWarp, Bot, SlowTime }
+public enum AbilityKind { Rapid, Joker, TimeWarp, Bot, SlowTime, Shield, Emp, MegaBeam, Freeze, Precision }
 
 /// <summary>A consumable ability bought in packs in the market and attached to guns in the
 /// inventory; during a level it appears as a small button on the right of the screen.</summary>
@@ -155,6 +155,8 @@ public class AbilityDef
     public Color color;
     public int pack, price, reqLevel;
     public float duration;
+    /// <summary>Only offered in Blast (it works on the bots or the Blast cutting rules).</summary>
+    public bool blastOnly;
 }
 
 public static class Abilities
@@ -166,6 +168,11 @@ public static class Abilities
         new AbilityDef { key = "timewarp", kind = AbilityKind.TimeWarp, color = new Color(0.4f, 0.72f, 1f), pack = 3, price = 200, reqLevel = 2, duration = 8f },
         new AbilityDef { key = "bot", kind = AbilityKind.Bot, color = new Color(0.35f, 1f, 0.7f), pack = 1, price = 900, reqLevel = 5 },
         new AbilityDef { key = "slowtime", kind = AbilityKind.SlowTime, color = new Color(0.78f, 0.55f, 1f), pack = 3, price = 220, reqLevel = 2, duration = 8f },
+        new AbilityDef { key = "mega", kind = AbilityKind.MegaBeam, color = new Color(1f, 0.36f, 0.32f), pack = 3, price = 240, reqLevel = 4, duration = 6f },
+        new AbilityDef { key = "freeze", kind = AbilityKind.Freeze, color = new Color(0.62f, 0.9f, 1f), pack = 3, price = 280, reqLevel = 6, duration = 4f },
+        new AbilityDef { key = "precision", kind = AbilityKind.Precision, color = new Color(0.66f, 0.95f, 0.3f), pack = 3, price = 320, reqLevel = 7, duration = 8f, blastOnly = true },
+        new AbilityDef { key = "emp", kind = AbilityKind.Emp, color = new Color(1f, 0.58f, 0.2f), pack = 2, price = 380, reqLevel = 8, blastOnly = true },
+        new AbilityDef { key = "shield", kind = AbilityKind.Shield, color = new Color(0.25f, 0.88f, 0.86f), pack = 3, price = 300, reqLevel = 12, duration = 10f, blastOnly = true },
     };
 
     // ability packs cost 60% more than the base table
@@ -256,20 +263,21 @@ public static class Cosmetics
         new SkinDef { key = "nebula", a = C(60, 20, 110), b = C(255, 120, 220), price = 2600, reqLevel = 12, pattern = 7 },
     };
 
+    // military outfits (GunArt.Looks draws each style); main/trim colour the market tiles
     public static readonly OutfitDef[] Outfits =
     {
-        new OutfitDef { key = "orijinal", main = C(255, 255, 255), trim = C(255, 255, 255), price = 0, reqLevel = 1, style = 0 },
-        new OutfitDef { key = "astronot", main = C(240, 244, 250), trim = C(255, 140, 40), price = 300, reqLevel = 1, style = 1 },
-        new OutfitDef { key = "kahraman", main = C(40, 90, 220), trim = C(230, 40, 50), price = 450, reqLevel = 2, style = 2 },
-        new OutfitDef { key = "ninja", main = C(30, 30, 40), trim = C(220, 40, 50), price = 600, reqLevel = 3, style = 3 },
-        new OutfitDef { key = "korsan", main = C(240, 240, 240), trim = C(200, 30, 40), price = 800, reqLevel = 4, style = 4 },
-        new OutfitDef { key = "kovboy", main = C(140, 85, 40), trim = C(90, 55, 25), price = 1000, reqLevel = 5, style = 5 },
-        new OutfitDef { key = "bilim", main = C(250, 250, 250), trim = C(80, 200, 255), price = 1300, reqLevel = 7, style = 6 },
-        new OutfitDef { key = "smokin", main = C(25, 25, 35), trim = C(220, 30, 50), price = 1700, reqLevel = 9, style = 7 },
-        new OutfitDef { key = "viking", main = C(150, 155, 170), trim = C(245, 235, 210), price = 2200, reqLevel = 11, style = 8 },
-        new OutfitDef { key = "kask", main = C(200, 230, 255), trim = C(220, 225, 240), price = 900, reqLevel = 5, style = 9 },
-        new OutfitDef { key = "alev", main = C(255, 140, 40), trim = C(255, 230, 90), price = 1500, reqLevel = 8, style = 10 },
-        new OutfitDef { key = "tac", main = C(255, 210, 60), trim = C(230, 60, 90), price = 2600, reqLevel = 12, style = 11 },
+        new OutfitDef { key = "piyade", main = C(108, 118, 66), trim = C(62, 84, 44), price = 0, reqLevel = 1, style = 0 },
+        new OutfitDef { key = "col", main = C(204, 178, 128), trim = C(255, 160, 40), price = 300, reqLevel = 1, style = 1 },
+        new OutfitDef { key = "kis", main = C(236, 242, 248), trim = C(200, 60, 60), price = 450, reqLevel = 2, style = 2 },
+        new OutfitDef { key = "sehir", main = C(130, 134, 142), trim = C(100, 255, 130), price = 600, reqLevel = 3, style = 3 },
+        new OutfitDef { key = "deniz", main = C(64, 82, 120), trim = C(110, 128, 160), price = 800, reqLevel = 4, style = 8 },
+        new OutfitDef { key = "telsiz", main = C(148, 138, 102), trim = C(110, 118, 80), price = 950, reqLevel = 5, style = 9 },
+        new OutfitDef { key = "tank", main = C(80, 84, 56), trim = C(120, 150, 160), price = 1100, reqLevel = 6, style = 6 },
+        new OutfitDef { key = "keskin", main = C(86, 104, 54), trim = C(120, 96, 60), price = 1300, reqLevel = 7, style = 5 },
+        new OutfitDef { key = "pilot", main = C(120, 130, 100), trim = C(225, 90, 40), price = 1600, reqLevel = 8, style = 7 },
+        new OutfitDef { key = "ozel", main = C(56, 58, 64), trim = C(140, 24, 40), price = 1900, reqLevel = 10, style = 4 },
+        new OutfitDef { key = "uzay", main = C(76, 84, 98), trim = C(80, 240, 255), price = 2300, reqLevel = 11, style = 10 },
+        new OutfitDef { key = "general", main = C(70, 80, 52), trim = C(255, 205, 70), price = 2800, reqLevel = 12, style = 11 },
     };
 
     public static bool OutfitOwned(int i) => i == 0 || PlayerPrefs.GetInt("of_own_" + Outfits[i].key, 0) == 1;

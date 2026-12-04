@@ -1517,8 +1517,9 @@ public partial class UIManager : MonoBehaviour
             int ai = list[k];
             var a = Abilities.Get(ai);
             var r = new AbRefs { index = ai };
-            float y = 300 - k * 150;
-            r.root = UIKit.Box(hud.transform, "Ability", new Vector2(1f, 0.5f), new Vector2(-80, y), new Vector2(122, 122));
+            // up to five in a column on the right edge, more go into a second column
+            float y = 300 - (k % 5) * 150, x = -80 - (k / 5) * 140;
+            r.root = UIKit.Box(hud.transform, "Ability", new Vector2(1f, 0.5f), new Vector2(x, y), new Vector2(122, 122));
             r.bg = UIKit.Img(r.root, UIKit.Circle, new Color(0, 0, 0, 0.35f));
             r.bg.raycastTarget = true;
             var ic = UIKit.Box(r.root, "Icon", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(104, 104));
@@ -1531,16 +1532,16 @@ public partial class UIManager : MonoBehaviour
             r.count.GetComponent<Shadow>().enabled = false;
             var press = r.root.gameObject.AddComponent<AbilityPress>();
             press.onTap = () => game.OnUseAbility(ai);
-            press.onHold = show => ShowAbilityTip(ai, y, show);
+            press.onHold = show => ShowAbilityTip(ai, x, y, show);
             abButtons.Add(r);
         }
     }
 
-    void ShowAbilityTip(int ai, float y, bool show)
+    void ShowAbilityTip(int ai, float x, float y, bool show)
     {
         tipRoot.gameObject.SetActive(show);
         if (!show) return;
-        tipRoot.anchoredPosition = new Vector2(-440, y);
+        tipRoot.anchoredPosition = new Vector2(x - 360, y);
         tipTitle.text = Loc.T("ab_" + Abilities.Get(ai).key + "_name");
         tipTitle.color = Abilities.Get(ai).color;
         tipText.text = Loc.T("ab_" + Abilities.Get(ai).key + "_desc");

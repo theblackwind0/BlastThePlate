@@ -336,75 +336,336 @@ public partial class UIManager
     }
 
     // =====================================================================================
-    // opening intro: the game's name in the menu's colours, "created by karApplication" below
+    // opening intro (about 5.3 s, tap to skip): the lights come up on the level's colours, a
+    // laser sweeps across, the letters of BLAST slam in one by one with sparks, the THE PLATE
+    // ribbon unrolls and a shine runs over it, then "created by" fades in and karApplication
+    // is typed out with a cursor and an underline before everything zooms and fades away.
+    // It sits on its own canvas above everything, and its clock ignores the long first frames
+    // while the game is still loading (those used to eat the whole intro).
     // =====================================================================================
+    /// <summary>Seconds into the intro while it plays, -1 when there is none.</summary>
+    public float IntroClock { get; private set; } = -1f;
+
+    class IntroSpark { public RectTransform rt; public Image img; public Vector2 vel; public float life, max, grav; }
+
+    static Sprite introVignette;
+
+    static Sprite IntroVignette
+    {
+        get
+        {
+            if (introVignette != null) return introVignette;
+            const int S = 64;
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+            {
+                float dx = (x + 0.5f) / S * 2f - 1f, dy = (y + 0.5f) / S * 2f - 1f;
+                float r = Mathf.Sqrt(dx * dx * 0.8f + dy * dy * 0.7f);
+                float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.45f, 1.15f, r));
+                px[y * S + x] = new Color32(0, 0, 0, (byte)(a * 255));
+            }
+            tex.SetPixels32(px); tex.Apply();
+            introVignette = Sprite.Create(tex, new UnityEngine.Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100);
+            return introVignette;
+        }
+    }
+
     void BuildIntro()
     {
+        bool shots = false;
         foreach (var a in System.Environment.GetCommandLineArgs())
+        {
             if (a == "-autotour" || a == "-autoshot") return; // automated screenshot runs skip it
-        var rt = UIKit.Rect(root, "Intro", Vector2.zero, Vector2.one);
+            if (a == "-introtour") shots = true;
+        }
+        var go = new GameObject("IntroCanvas");
+        var cv = go.AddComponent<Canvas>();
+        cv.renderMode = RenderMode.ScreenSpaceOverlay;
+        cv.sortingOrder = 500;
+        var sc = go.AddComponent<CanvasScaler>();
+        sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        sc.referenceResolution = new Vector2(RefW, 1920);
+        sc.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        sc.matchWidthOrHeight = 0f;
+        go.AddComponent<GraphicRaycaster>();
+        IntroClock = 0f;
+        StartCoroutine(IntroPlay(go, shots));
+    }
+
+    IEnumerator IntroPlay(GameObject go, bool fixedStep)
+    {
+        var rt = UIKit.Rect(go.transform, "Intro", Vector2.zero, Vector2.one);
         var pal = GradientBackground.ForLevel(Mathf.Max(1, PlayerPrefs.GetInt("level", 1)));
-        var bg = rt.gameObject.AddComponent<Image>();
-        bg.color = Color.white; bg.raycastTarget = true;
-        var vg = rt.gameObject.AddComponent<VertexGradient>();
+        var catcher = rt.gameObject.AddComponent<Image>();
+        catcher.color = new Color(0f, 0f, 0f, 0f); catcher.raycastTarget = true; // taps skip it
+        // everything but the logo lives on the stage, which fades out at the end while the logo
+        // flies onto the menu's own logo
+        var stage = UIKit.Rect(rt, "Stage", Vector2.zero, Vector2.one);
+        var cg = stage.gameObject.AddComponent<CanvasGroup>();
+        cg.blocksRaycasts = false;
+        var bg = UIKit.Img(stage, null, Color.white);
+        var vg = bg.gameObject.AddComponent<VertexGradient>();
         vg.top = pal.top; vg.bottom = pal.bottom;
-        var cg = rt.gameObject.AddComponent<CanvasGroup>();
         bool skip = false;
         var tap = rt.gameObject.AddComponent<Button>();
         tap.transition = Selectable.Transition.None;
         tap.onClick.AddListener(() => skip = true);
 
-        var burst = UIKit.Box(rt, "Burst", new Vector2(0.5f, 0.55f), Vector2.zero, new Vector2(1100, 1100));
-        UIKit.Img(burst, GunArt.Burst, new Color(1f, 1f, 1f, 0.22f));
-        var logo = UIKit.Box(rt, "Logo", new Vector2(0.5f, 0.55f), Vector2.zero, new Vector2(1000, 420));
-        var t1 = UIKit.Label(logo, "BLAST", 215, Color.white);
-        t1.rectTransform.offsetMin = new Vector2(0, 110); t1.rectTransform.offsetMax = new Vector2(0, 110);
-        t1.rectTransform.localRotation = Quaternion.Euler(0, 0, 4f);
-        StyleLogoText(t1, new Color(1f, 0.96f, 0.45f), new Color(1f, 0.48f, 0.12f), new Color(0.28f, 0.06f, 0.32f), 9f, 18f);
-        var ribbon = UIKit.Box(logo, "Ribbon", new Vector2(0.5f, 0.5f), new Vector2(0, -95), new Vector2(700, 140));
+        Color ink = new Color(0.28f, 0.06f, 0.32f);
+        Color gold = new Color(1f, 0.86f, 0.35f);
+        var center = UIKit.Rect(stage, "Center", new Vector2(0.5f, 0.55f), new Vector2(0.5f, 0.55f));
+
+        // light rays behind the logo, a soft halo and drifting motes
+        var halo = UIKit.Box(center, "Halo", Vector2.one * 0.5f, new Vector2(0, 20), new Vector2(1300, 1000));
+        var haloImg = UIKit.Img(halo, UIKit.Circle, new Color(1f, 0.95f, 0.8f, 0f));
+        var burst = UIKit.Box(center, "Burst", Vector2.one * 0.5f, new Vector2(0, 20), new Vector2(1500, 1500));
+        var burstImg = UIKit.Img(burst, GunArt.Burst, new Color(1f, 1f, 1f, 0f));
+        var motes = new List<IntroSpark>();
+        for (int i = 0; i < 30; i++)
+        {
+            float s = Random.Range(6f, 17f);
+            var m = UIKit.Box(stage, "Mote", new Vector2(0.5f, 0.5f), new Vector2(Random.Range(-560f, 560f), Random.Range(-1250f, 1250f)), new Vector2(s, s));
+            var mi = UIKit.Img(m, UIKit.Circle, new Color(1f, 1f, 1f, 0f));
+            motes.Add(new IntroSpark { rt = m, img = mi, vel = new Vector2(Random.Range(-12f, 12f), Random.Range(45f, 130f)), max = Random.Range(0.18f, 0.55f), life = Random.value * 6f });
+        }
+
+        // the laser that sweeps across before the letters land
+        var laser = UIKit.Box(center, "Laser", Vector2.one * 0.5f, new Vector2(0, 110), new Vector2(0, 90));
+        laser.localRotation = Quaternion.Euler(0, 0, 4f);
+        var laserGlow = UIKit.Img(laser, UIKit.Circle, new Color(1f, 0.55f, 0.75f, 0.55f));
+        var laserCore = UIKit.Box(laser, "Core", Vector2.one * 0.5f, Vector2.zero, new Vector2(0, 14));
+        laserCore.anchorMin = new Vector2(0f, 0.5f); laserCore.anchorMax = new Vector2(1f, 0.5f); laserCore.sizeDelta = new Vector2(0, 14);
+        var laserCoreImg = UIKit.Img(laserCore, UIKit.Rounded, Color.white, true);
+
+        // BLAST, one letter at a time
+        var logoLayer = UIKit.Rect(rt, "LogoLayer", new Vector2(0.5f, 0.55f), new Vector2(0.5f, 0.55f));
+        var logo = UIKit.Box(logoLayer, "Logo", Vector2.one * 0.5f, Vector2.zero, new Vector2(1000, 420));
+        var blast = UIKit.Box(logo, "Blast", Vector2.one * 0.5f, new Vector2(0, 110), new Vector2(1000, 240));
+        blast.localRotation = Quaternion.Euler(0, 0, 4f);
+        const string word = "BLAST";
+        var letters = new RectTransform[word.Length];
+        var letterCg = new CanvasGroup[word.Length];
+        var widths = new float[word.Length];
+        float total = 0f;
+        for (int i = 0; i < word.Length; i++)
+        {
+            var b = UIKit.Box(blast, "L" + i, Vector2.one * 0.5f, Vector2.zero, new Vector2(240, 260));
+            var t = UIKit.Label(b, word[i].ToString(), 215, Color.white);
+            StyleLogoText(t, new Color(1f, 0.96f, 0.45f), new Color(1f, 0.48f, 0.12f), ink, 9f, 18f);
+            widths[i] = t.preferredWidth;
+            total += widths[i];
+            letters[i] = b;
+            letterCg[i] = b.gameObject.AddComponent<CanvasGroup>();
+            letterCg[i].alpha = 0f;
+        }
+        float lx = -total * 0.5f;
+        for (int i = 0; i < word.Length; i++) { letters[i].anchoredPosition = new Vector2(lx + widths[i] * 0.5f, 0f); lx += widths[i]; }
+
+        // THE PLATE ribbon with a shine running over it
+        var ribbon = UIKit.Box(logo, "Ribbon", Vector2.one * 0.5f, new Vector2(0, -95), new Vector2(700, 140));
         ribbon.localRotation = Quaternion.Euler(0, 0, -3f);
-        var rsh = UIKit.Img(ribbon, UIKit.Rounded, new Color(0.28f, 0.06f, 0.32f, 0.9f), true);
+        var rsh = UIKit.Img(ribbon, UIKit.Rounded, new Color(ink.r, ink.g, ink.b, 0.9f), true);
         rsh.rectTransform.offsetMin = new Vector2(0, -14); rsh.rectTransform.offsetMax = new Vector2(0, -14);
-        UIKit.Img(ribbon, UIKit.Rounded, new Color(0.98f, 0.32f, 0.55f), true);
-        var shine = UIKit.Img(ribbon, UIKit.Rounded, new Color(1f, 1f, 1f, 0.22f), true);
-        shine.rectTransform.anchorMin = new Vector2(0, 0.55f);
-        shine.rectTransform.offsetMin = new Vector2(16, 0); shine.rectTransform.offsetMax = new Vector2(-16, -10);
+        var rmain = UIKit.Img(ribbon, UIKit.Rounded, new Color(0.98f, 0.32f, 0.55f), true);
+        rmain.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+        var shineBar = UIKit.Box(rmain.transform, "Shine", new Vector2(0.5f, 0.5f), new Vector2(-600, 0), new Vector2(90, 320));
+        shineBar.localRotation = Quaternion.Euler(0, 0, -22f);
+        UIKit.Img(shineBar, UIKit.Rounded, new Color(1f, 1f, 1f, 0.55f), true);
+        var top = UIKit.Img(ribbon, UIKit.Rounded, new Color(1f, 1f, 1f, 0.22f), true);
+        top.rectTransform.anchorMin = new Vector2(0, 0.55f);
+        top.rectTransform.offsetMin = new Vector2(16, 0); top.rectTransform.offsetMax = new Vector2(-16, -10);
         var t2 = UIKit.Label(ribbon, "THE PLATE", 96, Color.white);
         StyleLogoText(t2, Color.white, new Color(1f, 0.9f, 0.95f), new Color(0.35f, 0.05f, 0.25f), 5f, 8f);
+        var t2cg = t2.gameObject.AddComponent<CanvasGroup>();
+        t2cg.alpha = 0f;
+        ribbon.localScale = new Vector3(0f, 1f, 1f);
 
-        var credit = UIKit.Box(rt, "Credit", new Vector2(0.5f, 0.55f), new Vector2(0, -330), new Vector2(1000, 90));
-        var ccg = credit.gameObject.AddComponent<CanvasGroup>();
-        ccg.alpha = 0f;
-        var c1 = UIKit.Label(credit, "created by karApplication", 50, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-        c1.gameObject.AddComponent<Outline>().effectColor = new Color(0.28f, 0.06f, 0.32f, 0.85f);
-        StartCoroutine(IntroRun(rt, cg, logo, burst, credit, ccg, () => skip));
-    }
+        // credit: "created by" and the studio name typed out, with a cursor and an underline
+        var by = UIKit.Box(center, "By", Vector2.one * 0.5f, new Vector2(0, -300), new Vector2(800, 60));
+        var byCg = by.gameObject.AddComponent<CanvasGroup>();
+        byCg.alpha = 0f;
+        var byT = UIKit.Label(by, "created by", 38, new Color(1f, 1f, 1f, 0.9f), TextAnchor.MiddleCenter, FontStyle.Normal);
+        byT.gameObject.AddComponent<Outline>().effectColor = new Color(ink.r, ink.g, ink.b, 0.6f);
+        const string studio = "karApplication";
+        var nameBox = UIKit.Box(center, "Studio", Vector2.one * 0.5f, new Vector2(0, -368), new Vector2(900, 90));
+        var nameT = UIKit.Label(nameBox, studio, 66, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
+        var ng = nameT.gameObject.AddComponent<VertexGradient>();
+        ng.top = new Color(1f, 0.97f, 0.7f); ng.bottom = new Color(1f, 0.72f, 0.25f);
+        var no = nameT.gameObject.AddComponent<Outline>();
+        no.effectColor = ink; no.effectDistance = new Vector2(3f, -3f);
+        float nameW = nameT.preferredWidth;
+        nameBox.sizeDelta = new Vector2(nameW, 90);
+        nameT.text = "";
+        var cursor = UIKit.Box(nameBox, "Cursor", new Vector2(0f, 0.5f), new Vector2(6, 0), new Vector2(7, 62));
+        var cursorImg = UIKit.Img(cursor, UIKit.Rounded, new Color(1f, 0.92f, 0.6f, 0f), true);
+        var line = UIKit.Box(center, "Underline", Vector2.one * 0.5f, new Vector2(0, -420), new Vector2(0, 7));
+        var lineGlow = UIKit.Img(line, UIKit.Circle, new Color(gold.r, gold.g, gold.b, 0.35f));
+        lineGlow.rectTransform.offsetMin = new Vector2(-30, -16); lineGlow.rectTransform.offsetMax = new Vector2(30, 16);
+        UIKit.Img(line, UIKit.Rounded, gold, true);
 
-    IEnumerator IntroRun(RectTransform rt, CanvasGroup cg, RectTransform logo, RectTransform burst, RectTransform credit, CanvasGroup ccg, System.Func<bool> skipped)
-    {
-        float e = 0f;
-        const float hold = 2.9f;
-        logo.localScale = Vector3.zero;
-        while (e < hold && !skipped())
+        // the lights come up from dark; the vignette frames it all
+        var vig = UIKit.Img(stage, IntroVignette, new Color(1f, 1f, 1f, 0.75f));
+        var dark = UIKit.Img(stage, null, Color.black);
+        logoLayer.SetAsLastSibling();
+        var logoCg = logo.gameObject.AddComponent<CanvasGroup>();
+        var fx = UIKit.Rect(rt, "Fx", new Vector2(0.5f, 0.55f), new Vector2(0.5f, 0.55f)); // sparks over the logo
+
+        var sparks = new List<IntroSpark>();
+        void Sparks(Vector2 at, int n, float speed)
         {
-            e += Time.unscaledDeltaTime;
-            float k = Mathf.Clamp01(e / 0.65f);
-            float s = Ease.OutBack(k) * (1f + 0.03f * Mathf.Sin(e * 3.2f));
-            logo.localScale = new Vector3(s, s, 1f);
-            logo.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(e * 1.4f) * 2.5f);
-            burst.localRotation = Quaternion.Euler(0, 0, -e * 14f);
-            float c = Mathf.Clamp01((e - 0.8f) / 0.5f);
-            ccg.alpha = c;
-            credit.anchoredPosition = new Vector2(0, -330 - 30f * (1f - Ease.OutCubic(c)));
+            for (int k = 0; k < n; k++)
+            {
+                float s = Random.Range(10f, 22f);
+                var sp = UIKit.Box(fx, "Spark", Vector2.one * 0.5f, at, new Vector2(s, s));
+                var si = UIKit.Img(sp, UIKit.Circle, Random.value < 0.5f ? Color.white : gold);
+                float ang = Random.Range(0f, Mathf.PI * 2f);
+                sparks.Add(new IntroSpark { rt = sp, img = si, vel = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * Random.Range(0.4f, 1f) * speed + Vector2.up * 160f, max = Random.Range(0.35f, 0.65f), grav = 1300f });
+            }
+        }
+
+        const float tLaser = 0.2f, tLetters = 0.6f, letterGap = 0.1f, letterDur = 0.42f;
+        const float tRibbon = 1.25f, tShine = 2.0f, tBy = 2.35f, tType = 2.7f, perChar = 0.055f;
+        const float tLine = 3.55f, tOut = 4.75f, outDur = 0.75f;
+        float e = 0f, shakeAmp = 0f;
+        Vector3 outFrom = Vector3.zero;
+        Quaternion outRot = Quaternion.identity;
+        int landed = 0, typed = 0;
+        // the menu's own logo stays hidden until the intro logo lands on it, so there is never
+        // a second logo on screen
+        CanvasGroup titleCg = null;
+        if (title != null)
+        {
+            titleCg = title.GetComponent<CanvasGroup>();
+            if (titleCg == null) titleCg = title.gameObject.AddComponent<CanvasGroup>();
+            titleCg.alpha = 0f;
+        }
+        // let the heavy first frames (building the game) pass before the clock starts
+        yield return null;
+        yield return null;
+        while (e < tOut + outDur)
+        {
+            float dt = fixedStep ? 1f / 30f : Mathf.Min(Time.unscaledDeltaTime, 1f / 30f);
+            e += dt;
+            if (skip && e > 0.6f && e < tOut) e = tOut;
+            skip = false;
+            IntroClock = e;
+
+            // lights up, halo and rays
+            dark.color = new Color(0f, 0f, 0f, Mathf.Lerp(1f, 0f, Ease.OutCubic(Mathf.Clamp01(e / 0.9f))));
+            float rays = Mathf.Clamp01((e - 0.5f) / 0.8f);
+            burstImg.color = new Color(1f, 1f, 1f, 0.2f * rays);
+            burst.localRotation = Quaternion.Euler(0, 0, -e * 12f);
+            float bs = Mathf.Lerp(0.6f, 1f, Ease.OutCubic(rays)) * (1f + 0.03f * Mathf.Sin(e * 2.4f));
+            burst.localScale = new Vector3(bs, bs, 1f);
+            haloImg.color = new Color(1f, 0.95f, 0.8f, 0.16f * rays * (0.85f + 0.15f * Mathf.Sin(e * 3f)));
+            foreach (var m in motes)
+            {
+                m.life += dt;
+                Vector2 p = m.rt.anchoredPosition + m.vel * dt;
+                if (p.y > 1260f) p = new Vector2(Random.Range(-560f, 560f), -1260f);
+                m.rt.anchoredPosition = p;
+                m.img.color = new Color(1f, 0.97f, 0.85f, m.max * Mathf.Clamp01(e / 1.2f) * (0.6f + 0.4f * Mathf.Sin(m.life * 3f)));
+            }
+
+            // laser sweep
+            float lk = Mathf.Clamp01((e - tLaser) / 0.45f);
+            float lfade = 1f - Mathf.Clamp01((e - tLetters - 0.25f) / 0.35f);
+            laser.sizeDelta = new Vector2(1500f * Ease.OutCubic(lk), 90f * (0.6f + 0.4f * lfade));
+            laserGlow.color = new Color(1f, 0.55f, 0.75f, 0.55f * lfade * (lk > 0f ? 1f : 0f));
+            laserCoreImg.color = new Color(1f, 1f, 1f, lfade * (lk > 0f ? 1f : 0f));
+
+            // letters slam in, each with a burst of sparks and a jolt of the logo
+            for (int i = 0; i < letters.Length; i++)
+            {
+                float k = Mathf.Clamp01((e - tLetters - i * letterGap) / letterDur);
+                if (k <= 0f) continue;
+                float s = Mathf.LerpUnclamped(2.6f, 1f, Ease.OutBack(k));
+                letters[i].localScale = new Vector3(s, s, 1f);
+                letters[i].localRotation = Quaternion.Euler(0, 0, (1f - Ease.OutCubic(k)) * (i % 2 == 0 ? 18f : -18f));
+                letterCg[i].alpha = Mathf.Clamp01(k * 3f);
+                if (k >= 0.45f && landed <= i)
+                {
+                    landed = i + 1;
+                    shakeAmp = 16f;
+                    Vector2 at = blast.anchoredPosition + logo.anchoredPosition + (Vector2)(blast.localRotation * letters[i].anchoredPosition);
+                    Sparks(at, 9, 650f);
+                }
+            }
+            shakeAmp = Mathf.MoveTowards(shakeAmp * Mathf.Exp(-dt * 9f), 0f, dt * 4f);
+            float settle = Mathf.Clamp01((e - 1.8f) / 0.8f);
+            if (e <= tOut)
+            {
+                logo.anchoredPosition = new Vector2(Random.Range(-1f, 1f), Random.Range(-1f, 1f)) * shakeAmp + new Vector2(0f, Mathf.Sin(e * 2.1f) * 9f * settle);
+                logo.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(e * 1.4f) * 1.6f * settle);
+                outFrom = logo.position; outRot = logo.rotation;
+            }
+
+            // ribbon unrolls, its text fades in, a shine runs across
+            float rk = Mathf.Clamp01((e - tRibbon) / 0.5f);
+            ribbon.localScale = new Vector3(Mathf.Max(0f, Ease.OutBack(rk)), 1f, 1f);
+            t2cg.alpha = Mathf.Clamp01((e - tRibbon - 0.25f) / 0.3f);
+            float sk = Mathf.Clamp01((e - tShine) / 0.6f);
+            shineBar.anchoredPosition = new Vector2(Mathf.Lerp(-520f, 520f, Ease.OutCubic(sk)), 0f);
+
+            // credit
+            float bk = Mathf.Clamp01((e - tBy) / 0.4f);
+            byCg.alpha = bk;
+            by.anchoredPosition = new Vector2(0f, -300f - 24f * (1f - Ease.OutCubic(bk)));
+            int want = Mathf.Clamp(Mathf.FloorToInt((e - tType) / perChar) + 1, 0, studio.Length);
+            if (e < tType) want = 0;
+            if (want != typed)
+            {
+                typed = want;
+                nameT.text = studio.Substring(0, typed);
+                cursor.anchoredPosition = new Vector2(nameT.preferredWidth + 8f, 0f);
+                if (typed == studio.Length) Sparks(nameBox.anchoredPosition + new Vector2(nameW * 0.5f, 0f), 6, 380f);
+            }
+            bool cursorOn = e > tType - 0.25f && e < tLine + 0.6f && (typed < studio.Length || Mathf.Repeat(e * 2.5f, 1f) < 0.55f);
+            cursorImg.color = new Color(1f, 0.92f, 0.6f, cursorOn ? 1f : 0f);
+            float uk = Mathf.Clamp01((e - tLine) / 0.45f);
+            line.sizeDelta = new Vector2((nameW + 40f) * Ease.OutCubic(uk), 7f);
+            lineGlow.color = new Color(gold.r, gold.g, gold.b, 0.35f * uk);
+
+            // sparks
+            for (int i = sparks.Count - 1; i >= 0; i--)
+            {
+                var sp = sparks[i];
+                sp.life += dt;
+                if (sp.life >= sp.max) { Destroy(sp.rt.gameObject); sparks.RemoveAt(i); continue; }
+                sp.vel += Vector2.down * sp.grav * dt;
+                sp.rt.anchoredPosition += sp.vel * dt;
+                float f = 1f - sp.life / sp.max;
+                sp.rt.localScale = Vector3.one * (0.4f + 0.6f * f);
+                var c = sp.img.color; c.a = f; sp.img.color = c;
+            }
+
+            // out: the stage fades away while the logo glides onto the menu's logo (same size
+            // and look), then hands over to it
+            if (e > tOut)
+            {
+                float ok = Mathf.Clamp01((e - tOut) / outDur);
+                cg.alpha = 1f - Ease.OutCubic(Mathf.Clamp01(ok * 2f));
+                float zs = 1f + 0.12f * Ease.OutCubic(ok);
+                center.localScale = new Vector3(zs, zs, 1f);
+                float mk = Ease.OutCubic(ok);
+                if (title != null && title.gameObject.activeInHierarchy)
+                {
+                    logo.position = Vector3.Lerp(outFrom, title.position, mk);
+                    logo.rotation = Quaternion.Slerp(outRot, title.rotation, mk);
+                    logo.localScale = Vector3.Lerp(Vector3.one, title.localScale, mk);
+                    float hand = Mathf.Clamp01((ok - 0.8f) / 0.2f);
+                    logoCg.alpha = 1f - hand;
+                    if (titleCg != null) titleCg.alpha = hand;
+                }
+                else logoCg.alpha = 1f - mk;
+            }
+            else if (titleCg != null) titleCg.alpha = 0f;
             yield return null;
         }
-        float f = 0f;
-        while (f < 0.45f)
-        {
-            f += Time.unscaledDeltaTime;
-            cg.alpha = 1f - f / 0.45f;
-            yield return null;
-        }
-        Destroy(rt.gameObject);
+        if (titleCg != null) titleCg.alpha = 1f;
+        IntroClock = -1f;
+        Destroy(go);
     }
 }
