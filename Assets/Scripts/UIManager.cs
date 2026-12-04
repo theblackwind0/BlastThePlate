@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 /// <summary>Builds every screen in code: menu, HUD, pause, level complete, game over, level
 /// select and settings. All texts go through Loc (Turkish by default).</summary>
-public class UIManager : MonoBehaviour
+public partial class UIManager : MonoBehaviour
 {
     const float RefW = 1080f;
     const float BottomBar = 250f;
@@ -79,6 +79,7 @@ public class UIManager : MonoBehaviour
         BuildLevels();
         BuildSettings();
         BuildShop();
+        BuildIntro();
         Loc.Changed += RefreshFonts;
     }
 
@@ -179,10 +180,12 @@ public class UIManager : MonoBehaviour
 
         // header: gold on the left, player level with its XP bar on the right
         menuGold = GoldPill(m, new Vector2(0f, 1f), new Vector2(175, -90), new Vector2(300, 96), 50);
+        Tappable((RectTransform)menuGold.transform.parent.parent, ShowGoldShop); // gold packs
         // player level: a big star badge with the level number, a caption, a thick XP bar and
         // the XP numbers under the bar (nothing is drawn on top of anything else)
         var lvRt = UIKit.Box(m, "PlayerLevel", new Vector2(1f, 1f), new Vector2(-265, -90), new Vector2(500, 150));
         UIKit.Img(lvRt, UIKit.Rounded, new Color(0, 0, 0, 0.32f), true);
+        Tappable(lvRt, ShowProfile); // player + level details
         var lvIcon = UIKit.Box(lvRt, "Badge", new Vector2(0f, 0.5f), new Vector2(72, 0), new Vector2(124, 124));
         UIKit.Img(lvIcon, GunArt.Xp, Color.white);
         var lvNum = UIKit.Rect(lvIcon, "Num", Vector2.zero, Vector2.one, new Vector2(0, -6), new Vector2(0, -6));
@@ -316,7 +319,7 @@ public class UIManager : MonoBehaviour
     {
         HideAll();
         menu.SetActive(true);
-        menuLevel = level; menuBestScore = best;
+        menuLevel = level; menuBestScore = best; menuCraftLevel = craftLevel;
         blastCard.level.text = Loc.T("mode_lv", level);
         craftCard.level.text = Loc.T("mode_lv", craftLevel);
         blastCard.gun.text = GunName(Progress.Equipped(false));
@@ -947,8 +950,9 @@ public class UIManager : MonoBehaviour
         var s = shop.transform;
         var tt = UIKit.Box(s, "Title", new Vector2(0.5f, 1f), new Vector2(0, -95), new Vector2(560, 120));
         shopTitle = UIKit.Label(tt, "", 78, Color.white);
-        LButton(s, "back", Accent, new Vector2(0f, 1f), new Vector2(125, -95), new Vector2(210, 100), () => game.OnMenu(), 42);
+        LButton(s, "back", Accent, new Vector2(0f, 1f), new Vector2(125, -95), new Vector2(210, 100), () => ShopBack(), 42);
         shopGold = GoldPill(s, new Vector2(1f, 1f), new Vector2(-165, -95), new Vector2(290, 96), 48);
+        Tappable((RectTransform)shopGold.transform.parent.parent, ShowGoldShop);
         var lv = UIKit.Box(s, "PLevel", new Vector2(0.5f, 1f), new Vector2(0, -178), new Vector2(1000, 56));
         shopLevel = UIKit.Label(lv, "", 36, new Color(1, 1, 1, 0.92f));
         var eq = UIKit.Box(s, "Equipped", new Vector2(0.5f, 1f), new Vector2(0, -226), new Vector2(1000, 50));
@@ -1046,6 +1050,8 @@ public class UIManager : MonoBehaviour
         next.onDown = () => ShopPage(1);
         var pg = UIKit.Box(s, "Page", new Vector2(0.5f, 0f), new Vector2(0, 105), new Vector2(300, 90));
         shopPage = UIKit.Label(pg, "", 50, Color.white);
+        shopPager = new[] { prev.gameObject, next.gameObject, pg.gameObject };
+        BuildShopGrid(s);
         if (Game.AdminBuild)
         {
             var hint = UIKit.Box(s, "AdminHint", new Vector2(0.5f, 0f), new Vector2(0, 195), new Vector2(1000, 56));
@@ -1096,6 +1102,7 @@ public class UIManager : MonoBehaviour
     void SetShopTab(int tab)
     {
         shopTab = tab;
+        shopDetail = false;
         shopPos = 0;
         BuildShopList();
         if (tab == 5) shopPos = Mathf.Max(0, shopList.IndexOf(Progress.Equipped(false)));
@@ -1154,6 +1161,12 @@ public class UIManager : MonoBehaviour
     public void RefreshShop()
     {
         if (shop == null || !shop.activeSelf) return;
+        RefreshShopCard();
+        ApplyShopMode();
+    }
+
+    void RefreshShopCard()
+    {
         BuildShopList();
         shopPos = Mathf.Clamp(shopPos, 0, Mathf.Max(0, shopList.Count - 1));
         shopTitle.text = Loc.T(shopInventory ? "inventory" : "market");
@@ -1645,6 +1658,7 @@ public class UIManager : MonoBehaviour
         if (levels != null) levels.SetActive(false);
         if (settings != null) settings.SetActive(false);
         if (shop != null) shop.SetActive(false);
+        CloseOverlays();
     }
 
     void Update()

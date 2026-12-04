@@ -2552,7 +2552,7 @@ public class Game : MonoBehaviour
     const float CharMidY = -0.12f, CharHelmetY = -0.047f, CharHelmetR = 0.305f;
     // the pilot stands upright at the back of the gun (opposite the barrel), this much room
     // (world units) between the gun base and the nearest part of the pilot
-    const float CharGap = 0.32f;
+    const float CharGap = 0.24f;
     // the point of the pilot (quad units, chest height) that sits on the gun's axis line
     static readonly Vector2 CharAnchor = new Vector2(0f, -0.17f);
     // where the pilot's fists grip the gun: the back tips of the two side fins (gun units)
@@ -2604,6 +2604,7 @@ public class Game : MonoBehaviour
     readonly Vector2[] handPos = new Vector2[2];
     readonly float[] handSide = new float[2];
     readonly List<Vector2> armPts = new List<Vector2>(32);
+    readonly Vector2[] armGw = new Vector2[2], armGl = new Vector2[2];
     float blinkT = 3f, blinkLeft;
     Vector2 lookDir = Vector2.up;
 
@@ -2727,56 +2728,54 @@ public class Game : MonoBehaviour
         Vector2 ax = character.tr.TransformVector(Vector3.right), ay = character.tr.TransformVector(Vector3.up);
         float det = ax.x * ay.y - ax.y * ay.x;
 
-        // ---- arms: Kenney-style arms with the art's dark outline. Each starts at a shoulder
-        // (behind the body), passes the helmet or body on its outer side and reaches the back
-        // tip of one of the gun's side fins. The arms mesh is drawn before the pilot (its helmet
-        // and body cover the upper arms) and just above the hover deck, so the arms lie over the
-        // spinning base but under the gun's housing and fins; the fists are drawn on top of the
-        // fins, so the pilot visibly holds the gun
+        // ---- arms: short Kenney-style arms with the art's dark outline. Each one comes out
+        // from behind the pilot's helmet (or body) on the side of its own grip, a little turned
+        // away from the other arm so the two never cross, and reaches straight with a slight bow
+        // to the back tip of one of the gun's side fins. The arms mesh is drawn before the pilot
+        // (the helmet and body cover where the arms start) and just above the hover deck, so the
+        // arms lie over the spinning base but under the gun's housing and fins; the fists are
+        // drawn on top of the fins, so the pilot visibly holds the gun
         Color sleeve = GunArt.ArmColor(ci, oi), hand = GunArt.HandColor(ci, oi), outline = GunArt.PilotOutline;
         float armW = 0.03f * CharSize, lineW = 0.016f * CharSize;
         const float partsZ = GunZ + 0.3f; // eyes: in front of the pilot, behind the gun
         const float armsZ = GunZ - 0.2f;  // above the hover deck (top at -0.16), under the fins
         const float fistZ = GunZ - 0.58f; // on top of the housing and fins (fronts at -0.46/-0.51)
         Vector2 gunC = gunHead.tr.position;
-        Vector2 gPlus = gunC + gunSide * (GunGrip.x * GunScale) + dir * (GunGrip.y * GunScale);
-        Vector2 gMinus = gunC - gunSide * (GunGrip.x * GunScale) + dir * (GunGrip.y * GunScale);
-        // which shoulder holds which grip, so the arms never cross: from the side the shoulder
-        // nearer the gun takes the lower grip, otherwise each takes the grip on its own side
-        bool rightToPlus;
-        if (charView == GunArt.ViewSide) rightToPlus = (gPlus.y < gMinus.y) != charLeft;
-        else rightToPlus = Vector2.Dot(ax, gunSide) >= 0f;
+        Vector2 C = new Vector2(0f, CharHelmetY);
+        Vector2[] gw = armGw, gl = armGl;
+        for (int k = 0; k < 2; k++)
+        {
+            float gs = k == 0 ? -1f : 1f;
+            gw[k] = gunC + gunSide * (gs * GunGrip.x * GunScale) + dir * (GunGrip.y * GunScale);
+            Vector2 w = gw[k] - c0;
+            gl[k] = new Vector2((w.x * ay.y - w.y * ay.x) / det, (ax.x * w.y - ax.y * w.x) / det); // in the quad's units
+        }
         var am = charArmsMb;
         am.Clear();
         am.z = 0f;
         for (int pass = 0; pass < 2; pass++) // outlines of both arms first, then the fills over them
         for (int k = 0; k < 2; k++)
         {
-            float sgn = k == 0 ? -1f : 1f;
-            bool plus = (sgn > 0f) == rightToPlus;
-            Vector2 g = plus ? gPlus : gMinus;
-            // the path in the quad's units: shoulder -> beside the helmet/body -> grip
-            Vector2 w = g - c0;
-            Vector2 G = new Vector2((w.x * ay.y - w.y * ay.x) / det, (ax.x * w.y - ax.y * w.x) / det);
-            Vector2 S = new Vector2(sgn * GunArt.ShoulderX, GunArt.ShoulderY), C = new Vector2(0f, CharHelmetY);
-            Vector2 u = (S - C).normalized + (G - C).normalized;
-            u = u.sqrMagnitude > 0.04f ? u.normalized : new Vector2(sgn, 0f);
-            Vector2 V = C + u * (CharHelmetR + 0.05f);
-            if (V.y < C.y && Mathf.Abs(V.x) < 0.3f) V.x = (Mathf.Abs(V.x) > 0.01f ? Mathf.Sign(V.x) : sgn) * 0.3f; // clear the body
+            Vector2 G = gl[k], other = gl[1 - k];
+            Vector2 d = (G - C).normalized, dOther = (other - C).normalized;
+            // turn the start away from the other arm's direction
+            float away = (d.x * dOther.y - d.y * dOther.x) >= 0f ? -1f : 1f;
+            float ang = Mathf.Atan2(d.y, d.x) + away * 30f * Mathf.Deg2Rad;
+            Vector2 S = C + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * (CharHelmetR * 0.78f);
+            Vector2 along = G - S, side = new Vector2(-along.y, along.x).normalized * away;
+            Vector2 mid = (S + G) * 0.5f + side * Mathf.Min(0.05f, along.magnitude * 0.08f);
             armPts.Clear();
-            Vector2 T0 = V - S, TV = (G - S) * 0.5f, T3 = G - V;
-            for (int i = 0; i <= 18; i++)
+            for (int i = 0; i <= 12; i++)
             {
-                bool first = i < 9;
-                float q = first ? i / 9f : (i - 9) / 9f;
-                Vector2 l = first ? Hermite(S, T0, V, TV, q) : Hermite(V, TV, G, T3, q);
+                float q = i / 12f, u = 1f - q;
+                Vector2 l = u * u * S + 2f * u * q * mid + q * q * G;
                 armPts.Add(c0 + ax * l.x + ay * l.y);
             }
-            armPts[armPts.Count - 1] = g;
+            armPts[armPts.Count - 1] = gw[k];
             if (pass == 0)
             {
                 PolyRibbon(am, armPts, armW + lineW, outline);
-                handPos[k] = g; handSide[k] = plus ? 1f : -1f;
+                handPos[k] = gw[k]; handSide[k] = k == 0 ? -1f : 1f;
             }
             else
                 PolyRibbon(am, armPts, armW, k == 0 ? Color.Lerp(sleeve, Color.black, 0.1f) : sleeve);
@@ -4091,10 +4090,21 @@ public class Game : MonoBehaviour
         yield return new WaitForSecondsRealtime(1.5f);
         Capture(p + "_1menu.png");
         yield return null;
+        ui.ShowProfile();
+        yield return new WaitForSecondsRealtime(0.6f);
+        Capture(p + "_1profile.png");
+        ui.ShowGoldShop();
+        yield return new WaitForSecondsRealtime(0.6f);
+        Capture(p + "_1gold.png");
+        ui.TourCloseOverlays();
+        yield return null;
         if (AdminBuild) Progress.Gold = 100; // show a locked gun with the admin hint
         OnMarket();
         yield return new WaitForSecondsRealtime(0.8f);
         Capture(p + "_2market.png");
+        ui.TourOpenItem(1);
+        yield return new WaitForSecondsRealtime(0.6f);
+        Capture(p + "_2market_card.png");
         if (AdminBuild)
         {
             OnLevels(PlayMode.Blast);

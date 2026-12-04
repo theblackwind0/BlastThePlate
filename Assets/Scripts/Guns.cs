@@ -57,6 +57,8 @@ public static class Guns
             All[i].speed = Mathf.Round((1f + 0.04f * i) * 100f) / 100f;
             if (All[i].fx == GunFx.Photon) All[i].speed = Mathf.Round(All[i].speed * 1.25f * 100f) / 100f; // the fast one
         }
+        // market prices are 20% higher than the base table
+        foreach (var g in All) g.price = Cosmetics.Raise(g.price, 1.2f);
     }
 }
 
@@ -166,6 +168,9 @@ public static class Abilities
         new AbilityDef { key = "slowtime", kind = AbilityKind.SlowTime, color = new Color(0.78f, 0.55f, 1f), pack = 3, price = 220, reqLevel = 2, duration = 8f },
     };
 
+    // ability packs cost 60% more than the base table
+    static Abilities() { foreach (var a in All) a.price = Cosmetics.Raise(a.price, 1.6f); }
+
     public static AbilityDef Get(int i) => All[Mathf.Clamp(i, 0, All.Length - 1)];
 
     public static int Count(int i) => PlayerPrefs.GetInt("ab_n_" + Get(i).key, 0);
@@ -217,6 +222,17 @@ public class OutfitDef { public string key; public Color main, trim; public int 
 public static class Cosmetics
 {
     static Color C(int r, int g, int b) => new Color(r / 255f, g / 255f, b / 255f);
+
+    /// <summary>A price raised by a factor, rounded to a round number (tens).</summary>
+    public static int Raise(int price, float k) => Mathf.RoundToInt(price * k / 10f) * 10;
+
+    // market prices are 20% higher than the base tables
+    static Cosmetics()
+    {
+        foreach (var c in Chars) c.price = Raise(c.price, 1.2f);
+        foreach (var k in Skins) k.price = Raise(k.price, 1.2f);
+        foreach (var o in Outfits) o.price = Raise(o.price, 1.2f);
+    }
 
     public static readonly CharDef[] Chars =
     {
@@ -309,7 +325,7 @@ public static class Cosmetics
     {
         int next = UpLevel(gun, u) + 1;
         float baseP = u == UpgradeKind.DoubleShot ? 900f : u == UpgradeKind.Overdrive ? 260f : 200f;
-        return Mathf.RoundToInt(baseP * (1f + gun * 0.25f) * next / 10f) * 10;
+        return Mathf.RoundToInt(baseP * 1.2f * (1f + gun * 0.25f) * next / 10f) * 10; // +20% market prices
     }
     public static bool BuyUp(int gun, UpgradeKind u, bool free)
     {
