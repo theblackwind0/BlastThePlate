@@ -241,16 +241,18 @@ public static class UIKit
 
     public static IEnumerator PopIn(Transform t, float dur = 0.35f, float delay = 0f)
     {
+        if (t == null) yield break;
         t.localScale = Vector3.zero;
         if (delay > 0) yield return new WaitForSecondsRealtime(delay);
         float e = 0;
         while (e < dur)
         {
+            if (t == null) yield break; // its window closed meanwhile
             e += Time.unscaledDeltaTime;
             t.localScale = Vector3.one * Ease.OutBack(Mathf.Clamp01(e / dur));
             yield return null;
         }
-        t.localScale = Vector3.one;
+        if (t != null) t.localScale = Vector3.one;
     }
 }
 

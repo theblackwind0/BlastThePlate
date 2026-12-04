@@ -295,6 +295,39 @@ public class Carvable
         return Mathf.Clamp01(inter * CellSize * CellSize / Mathf.Max(0.0001f, holeArea));
     }
 
+    /// <summary>Balance test autoplayer: the nearest remaining cell of material at or beyond
+    /// a zone (3 = sticking out of the hole's tolerance band).</summary>
+    public bool NearestExcess(Vector2 from, int minZone, out Vector2 target)
+    {
+        target = from;
+        float best = float.MaxValue;
+        for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++)
+        {
+            int i = y * N + x;
+            if (!cells[i] || zone[i] < minZone) continue;
+            Vector2 c = CellCenter(x, y);
+            float d = (c - from).sqrMagnitude;
+            if (d < best) { best = d; target = c; }
+        }
+        return best < float.MaxValue;
+    }
+
+    /// <summary>Balance test: indices of every remaining cell at or beyond a zone.</summary>
+    public void CollectExcess(int minZone, List<int> into)
+    {
+        into.Clear();
+        for (int i = 0; i < cells.Length; i++) if (cells[i] && zone[i] >= minZone) into.Add(i);
+    }
+
+    public Vector2 CellCenterOf(int i) => CellCenter(i % N, i / N);
+
+    public int CellIndexAt(Vector2 local)
+    {
+        int x = Mathf.Clamp(Mathf.FloorToInt((local.x + half) / CellSize), 0, N - 1), y = Mathf.Clamp(Mathf.FloorToInt((local.y + half) / CellSize), 0, N - 1);
+        return y * N + x;
+    }
+
     public int CountOutsideTarget()
     {
         int n = 0;

@@ -1,11 +1,12 @@
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>Procedural coloured sprites for the market, inventory and HUD: a gold coin and an
 /// icon for every beam gun (drawn like the in-game head, tilted 45°).</summary>
 public static class GunArt
 {
-    static readonly Dictionary<int, Sprite> icons = new Dictionary<int, Sprite>();
     static Sprite coin, xpStar;
 
     public static Sprite Coin
@@ -66,17 +67,17 @@ public static class GunArt
         }
     }
 
-    static readonly Dictionary<int, Sprite> abilityIcons = new Dictionary<int, Sprite>();
 
     /// <summary>Round icons for the abilities: lightning (2x fire), card (joker), clock (2x
     /// time), little robot (helper bot).</summary>
-    public static Sprite Ability(int i)
+    public static Sprite Ability(int i) => ArtSprite(ArtKind.Ability, i, 0, 0);
+
+    static Color32[] AbilityPixels(int i)
     {
-        if (abilityIcons.TryGetValue(i, out var s)) return s;
         var a = Abilities.Get(i);
         Color c = a.color, dark = Color.Lerp(a.color, Color.black, 0.55f), white = new Color(1f, 1f, 0.97f);
         var bolt = new List<Vector2> { new Vector2(0.12f, 0.7f), new Vector2(-0.38f, -0.05f), new Vector2(-0.02f, -0.05f), new Vector2(-0.16f, -0.7f), new Vector2(0.38f, 0.08f), new Vector2(0.03f, 0.08f) };
-        s = Paint(128, p =>
+        return PaintPx(128, p =>
         {
             float r = p.magnitude;
             if (r > 0.97f) return null;
@@ -178,8 +179,6 @@ public static class GunArt
             }
             return c;
         });
-        abilityIcons[i] = s;
-        return s;
     }
 
     // ------------------------------------------------------------------ gun skins (2D decals)
@@ -438,22 +437,25 @@ public static class GunArt
     public const float PilotSideShift = 13f / 256f;
     public const int ViewFront = 0, ViewSide = 1, ViewBack = 2;
 
-    static readonly Dictionary<int, Sprite> alienIcons = new Dictionary<int, Sprite>();
-    static readonly Dictionary<int, Texture2D> alienTex = new Dictionary<int, Texture2D>();
 
     static PilotBase LoadBase(string name)
     {
-        var b = new PilotBase { px = Resources.Load<Texture2D>("Pilot/" + name).GetPixels32() };
-        int n = b.px.Length;
+        var tex = Resources.Load<Texture2D>("Pilot/" + name);
+        var b = new PilotBase { px = tex.GetPixels32() };
+        Resources.UnloadAsset(tex); // only its pixels are needed
+        int n = b.px.Length, w = Mathf.Max(1, Mathf.RoundToInt(Mathf.Sqrt(n)));
         b.h = new float[n]; b.s = new float[n]; b.v = new float[n];
         Color.RGBToHSV(SkinRef, out float rh, out _, out _);
-        for (int i = 0; i < n; i++)
+        Rows((n + w - 1) / w, y =>
         {
-            Color c = b.px[i];
-            Color.RGBToHSV(c, out float h, out float s, out float v);
-            bool skin = c.a > 0.5f && s > 0.18f && v > 0.2f && Mathf.Abs(h - rh) < 0.07f;
-            b.h[i] = h; b.s[i] = skin ? s : -1f; b.v[i] = v;
-        }
+            for (int i = y * w, e = Mathf.Min(n, i + w); i < e; i++)
+            {
+                Color c = b.px[i];
+                Color.RGBToHSV(c, out float h, out float s, out float v);
+                bool skin = c.a > 0.5f && s > 0.18f && v > 0.2f && Mathf.Abs(h - rh) < 0.07f;
+                b.h[i] = h; b.s[i] = skin ? s : -1f; b.v[i] = v;
+            }
+        });
         return b;
     }
 
@@ -911,19 +913,24 @@ public static class GunArt
         int N = PS * SS;
         var cols = new Color[N * N];
         var has = new bool[N * N];
-        bool any = false;
-        for (int y = 0; y < N; y++)
-        for (int x = 0; x < N; x++)
+        int any = 0;
+        Rows(N, y =>
         {
-            var c = f(new Vector2((x + 0.5f) / N - 0.5f, (y + 0.5f) / N - 0.5f));
-            if (c.HasValue) { cols[y * N + x] = c.Value; has[y * N + x] = true; any = true; }
-        }
-        if (!any) return null;
+            bool hit = false;
+            for (int x = 0; x < N; x++)
+            {
+                var c = f(new Vector2((x + 0.5f) / N - 0.5f, (y + 0.5f) / N - 0.5f));
+                if (c.HasValue) { cols[y * N + x] = c.Value; has[y * N + x] = true; hit = true; }
+            }
+            if (hit) any = 1;
+        });
+        if (any == 0) return null;
         int r = Mathf.Max(1, Mathf.RoundToInt(outlinePx * SS));
         var ox = new int[12]; var oy = new int[12];
         for (int k = 0; k < 12; k++) { ox[k] = Mathf.RoundToInt(Mathf.Cos(k * Mathf.PI / 6f) * r); oy[k] = Mathf.RoundToInt(Mathf.Sin(k * Mathf.PI / 6f) * r); }
         var layer = new Color[PS * PS];
-        for (int y = 0; y < PS; y++)
+        Rows(PS, y =>
+        {
         for (int x = 0; x < PS; x++)
         {
             float rr = 0, gg = 0, bb = 0, n = 0;
@@ -948,6 +955,7 @@ public static class GunArt
             }
             if (n > 0) layer[y * PS + x] = new Color(rr / n, gg / n, bb / n, n / (SS * SS));
         }
+        });
         return layer;
     }
 
@@ -962,7 +970,7 @@ public static class GunArt
 
     /// <summary>The pilot in colour skin i wearing an outfit: icon art (with arms and eyes) or
     /// the in-game art (live: arms and eyes are drawn by the game).</summary>
-    static Texture2D BuildPilot(int i, int outfit, bool live, int view = ViewFront)
+    static Color32[] PilotPixels(int i, int outfit, bool live, int view)
     {
         LoadPilot();
         var b = !live ? pilotFull : view == ViewSide ? pilotSide : view == ViewBack ? pilotBack : pilotLive;
@@ -971,18 +979,21 @@ public static class GunArt
         Color skin = Cosmetics.Chars[Mathf.Clamp(i, 0, Cosmetics.Chars.Length - 1)].body;
         int style = StyleOf(outfit);
         var px = new Color[PS * PS];
-        for (int k = 0; k < px.Length; k++)
+        Rows(PS, y =>
         {
-            Color c = src[k];
-            if (c.a > 0f && b.s[k] >= 0f)
+            for (int k = y * PS, e = k + PS; k < e; k++)
             {
-                Vector2 q = Local(k);
-                Color? suit = Suit(q) ? SuitColor(style, q, view) : null;
-                c = Recolor(b, k, suit ?? skin);
-                c.a = src[k].a / 255f;
+                Color c = src[k];
+                if (c.a > 0f && b.s[k] >= 0f)
+                {
+                    Vector2 q = Local(k);
+                    Color? suit = Suit(q) ? SuitColor(style, q, view) : null;
+                    c = Recolor(b, k, suit ?? skin);
+                    c.a = src[k].a / 255f;
+                }
+                px[k] = c;
             }
-            px[k] = c;
-        }
+        });
         {
             // life-support pack, jetpack or solar wings: behind the alien, over its back when seen from behind
             var back = OutlinedLayer(q => BackAcc(style, q, view), 4.5f);
@@ -990,33 +1001,17 @@ public static class GunArt
             var front = OutlinedLayer(q => FrontAcc(style, q, view), OutlineFor(style));
             if (front != null) for (int k = 0; k < px.Length; k++) px[k] = Over(front[k], px[k]);
         }
-        var tex = new Texture2D(PS, PS, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-        tex.SetPixels(px);
-        tex.Apply();
-        return tex;
+        var outPx = new Color32[px.Length];
+        for (int k = 0; k < px.Length; k++) outPx[k] = px[k];
+        return outPx;
     }
 
     /// <summary>Market / HUD icon of the pilot.</summary>
-    public static Sprite AlienIcon(int i, int outfit = 0)
-    {
-        int key = i * 100 + outfit;
-        if (alienIcons.TryGetValue(key, out var s)) return s;
-        var t = BuildPilot(i, outfit, false);
-        s = Sprite.Create(t, new Rect(0, 0, PS, PS), new Vector2(0.5f, 0.5f), 100);
-        alienIcons[key] = s;
-        return s;
-    }
+    public static Sprite AlienIcon(int i, int outfit = 0) => ArtSprite(ArtKind.PilotIcon, i, outfit, 0);
 
     /// <summary>In-game pilot texture in one of the views (ViewFront/Side/Back): no arms and
     /// eyes (those move). The side view faces right; the game mirrors it for the left.</summary>
-    public static Texture2D AlienTexture(int i, int outfit = 0, int view = ViewFront)
-    {
-        int key = (i * 100 + outfit) * 4 + view;
-        if (alienTex.TryGetValue(key, out var t)) return t;
-        t = BuildPilot(i, outfit, true, view);
-        alienTex[key] = t;
-        return t;
-    }
+    public static Texture2D AlienTexture(int i, int outfit = 0, int view = ViewFront) => ArtTexture(ArtKind.PilotLive, i, outfit, view);
 
     /// <summary>Sleeve (arm) and hand colours for a colour skin wearing an outfit.</summary>
     public static Color ArmColor(int i, int outfit) => LookFor(StyleOf(outfit)).Sleeve;
@@ -1054,10 +1049,10 @@ public static class GunArt
     }
 
     /// <summary>Gun icon; with a skin index the barrel is painted with that skin.</summary>
-    public static Sprite Icon(int gunIndex, int skin = -1)
+    public static Sprite Icon(int gunIndex, int skin = -1) => ArtSprite(ArtKind.Gun, gunIndex, skin, 0);
+
+    static Color32[] IconPixels(int gunIndex, int skin)
     {
-        int cacheKey = gunIndex * 100 + skin + 1;
-        if (icons.TryGetValue(cacheKey, out var s)) return s;
         var g = Guns.Get(gunIndex);
         Color acc = g.color, accDark = Color.Lerp(acc, Color.black, 0.45f);
         Color dark = new Color(0.2f, 0.22f, 0.32f), mid = new Color(0.45f, 0.48f, 0.65f), light = new Color(0.82f, 0.86f, 0.98f);
@@ -1205,7 +1200,7 @@ public static class GunArt
             if (rb < oct) return d.y > -d.x ? mid : dark;
             return null;
         };
-        s = Paint(160, p =>
+        return PaintPx(160, p =>
         {
             var c = plain(p);
             if (c == null) return null;
@@ -1219,16 +1214,23 @@ public static class GunArt
             sc.a = 1f;
             return sc;
         });
-        icons[cacheKey] = s;
-        return s;
     }
 
     static Sprite Paint(int S, System.Func<Vector2, Color?> f)
     {
         var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        tex.SetPixels32(PaintPx(S, f));
+        tex.Apply(false, !Application.isEditor); // GPU copy only
+        return Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100);
+    }
+
+    /// <summary>Paints an image 3x3 supersampled, its rows spread over all cores.</summary>
+    static Color32[] PaintPx(int S, System.Func<Vector2, Color?> f)
+    {
         var px = new Color32[S * S];
         const int SS = 3;
-        for (int y = 0; y < S; y++)
+        Rows(S, y =>
+        {
         for (int x = 0; x < S; x++)
         {
             float r = 0, g = 0, b = 0, a = 0, al = 0;
@@ -1243,7 +1245,299 @@ public static class GunArt
             if (a > 0) { r /= a; g /= a; b /= a; }
             px[y * S + x] = new Color(r, g, b, al / (SS * SS));
         }
-        tex.SetPixels32(px); tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100);
+        });
+        return px;
+    }
+
+    // ------------------------------------------------------------------ art cache
+    // Every icon is pure maths over its pixels, so it is built off the main thread: the rows of
+    // one image spread over all cores when the screen needs it right now, or whole images in
+    // the background (one core each) while the menu is up. Finished images are kept as GPU-only
+    // textures (no second copy in RAM) and on disk, so later launches only read them back.
+
+    enum ArtKind { Gun, Ability, PilotIcon, PilotLive }
+
+    static string ArtName(ArtKind k, int a, int b, int c) =>
+        k == ArtKind.Gun ? "g" + a + "_" + b : k == ArtKind.Ability ? "a" + a : k == ArtKind.PilotIcon ? "p" + a + "_" + b : "l" + a + "_" + b + "_" + c;
+
+    static int ArtSize(ArtKind k) => k == ArtKind.Gun ? 160 : k == ArtKind.Ability ? 128 : PS;
+
+    static Color32[] BuildArt(ArtKind k, int a, int b, int c)
+    {
+        switch (k)
+        {
+            case ArtKind.Gun: return IconPixels(a, b);
+            case ArtKind.Ability: return AbilityPixels(a);
+            case ArtKind.PilotIcon: return PilotPixels(a, b, false, ViewFront);
+            default: return PilotPixels(a, b, true, c);
+        }
+    }
+
+    static readonly Dictionary<string, Texture2D> artTex = new Dictionary<string, Texture2D>();
+    static readonly Dictionary<string, Sprite> artSprite = new Dictionary<string, Sprite>();
+
+    class ArtJob
+    {
+        public ArtKind k; public int a, b, c; public string key; public bool urgent;
+        public Task<Color32[]> task;
+        public System.Action<Sprite> done;
+    }
+    static readonly Dictionary<string, ArtJob> artJobs = new Dictionary<string, ArtJob>();
+    static readonly List<ArtJob> artTmp = new List<ArtJob>();
+
+    static byte[] ToRaw(Color32[] px)
+    {
+        var raw = new byte[px.Length * 4];
+        for (int i = 0, o = 0; i < px.Length; i++, o += 4) { var c = px[i]; raw[o] = c.r; raw[o + 1] = c.g; raw[o + 2] = c.b; raw[o + 3] = c.a; }
+        return raw;
+    }
+
+    static Color32[] JobResult(ArtJob j)
+    {
+        if (j == null || j.task == null) return null;
+        try { return j.task.Result; } // waits if it is still being built
+        catch (System.Exception e) { Debug.LogWarning("art job failed: " + e.Message); return null; }
+    }
+
+    /// <summary>The texture of a piece of art: from memory, from disk or built now.</summary>
+    static Texture2D ArtTexture(ArtKind k, int a, int b, int c)
+    {
+        string key = ArtName(k, a, b, c);
+        if (artTex.TryGetValue(key, out var t) && t != null) return t;
+        int S = ArtSize(k);
+        byte[] raw = ArtDisk.Read(key, S * S * 4);
+        if (raw == null)
+        {
+            artJobs.TryGetValue(key, out var job);
+            var px = JobResult(job);
+            if (px == null)
+            {
+                if (k >= ArtKind.PilotIcon) LoadPilot();
+                px = BuildArt(k, a, b, c);
+            }
+            raw = ToRaw(px);
+            ArtDisk.Write(key, raw);
+        }
+        t = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = key };
+        t.LoadRawTextureData(raw);
+        t.Apply(false, !Application.isEditor); // GPU copy only: frees the pixels in RAM
+        artTex[key] = t;
+        return t;
+    }
+
+    static Sprite ArtSprite(ArtKind k, int a, int b, int c)
+    {
+        string key = ArtName(k, a, b, c);
+        if (artSprite.TryGetValue(key, out var s) && s != null) return s;
+        var t = ArtTexture(k, a, b, c);
+        s = Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(0.5f, 0.5f), 100);
+        artSprite[key] = s;
+        return s;
+    }
+
+    /// <summary>Hands over a piece of art at once when it is ready (memory or disk), else
+    /// builds it in the background and hands it over on a later frame. urgent = on screen now.
+    /// Without done it only makes sure the art gets built (to disk) for later.</summary>
+    static bool Request(ArtKind k, int a, int b, int c, bool urgent, System.Action<Sprite> done)
+    {
+        string key = ArtName(k, a, b, c);
+        bool ready = artSprite.ContainsKey(key) || artTex.ContainsKey(key) || ArtDisk.Has(key);
+        if (ready)
+        {
+            if (done != null) done(ArtSprite(k, a, b, c));
+            return true;
+        }
+        if (!artJobs.TryGetValue(key, out var j)) { j = new ArtJob { k = k, a = a, b = b, c = c, key = key }; artJobs[key] = j; }
+        j.urgent |= urgent;
+        if (done != null) j.done += done;
+        return false;
+    }
+
+    public static bool IconAsync(int gun, int skin, System.Action<Sprite> done) => Request(ArtKind.Gun, gun, skin, 0, true, done);
+    public static bool AbilityAsync(int i, System.Action<Sprite> done) => Request(ArtKind.Ability, i, 0, 0, true, done);
+    public static bool AlienIconAsync(int i, int outfit, System.Action<Sprite> done) => Request(ArtKind.PilotIcon, i, outfit, 0, true, done);
+
+    /// <summary>Queues every icon the market, the inventory and the game will ask for, to be
+    /// built in the background while the menu is up (in the order they are likely needed).</summary>
+    public static void WarmUp(int charIndex, int outfit)
+    {
+        for (int v = 0; v < 3; v++) Request(ArtKind.PilotLive, charIndex, outfit, v, false, null);
+        Request(ArtKind.PilotIcon, charIndex, outfit, 0, false, null);
+        for (int i = 0; i < Guns.All.Length; i++)
+        {
+            Request(ArtKind.Gun, i, -1, 0, false, null);
+            if (Progress.Owned(i) && Cosmetics.SkinOn(i) >= 0) Request(ArtKind.Gun, i, Cosmetics.SkinOn(i), 0, false, null);
+        }
+        for (int i = 0; i < Abilities.All.Length; i++) Request(ArtKind.Ability, i, 0, 0, false, null);
+        for (int i = 0; i < Cosmetics.Skins.Length; i++) Request(ArtKind.Gun, 0, i, 0, false, null);
+        for (int i = 0; i < Cosmetics.Outfits.Length; i++) Request(ArtKind.PilotIcon, charIndex, i, 0, false, null);
+    }
+
+    static int ArtWorkers => Mathf.Clamp(System.Environment.ProcessorCount - 1, 1, 6);
+
+    /// <summary>Called once a frame: hands over finished art (a texture upload each, at most
+    /// three a frame) and starts queued builds while cores are free, on-screen ones first.</summary>
+    public static void Pump()
+    {
+        if (artJobs.Count == 0) return;
+        artTmp.Clear();
+        artTmp.AddRange(artJobs.Values);
+        int busy = 0, handed = 0;
+        foreach (var j in artTmp)
+        {
+            bool ready = artTex.ContainsKey(j.key) || (j.task != null && j.task.IsCompleted);
+            if (ready && handed < 3) { handed++; Finish(j); continue; }
+            if (j.task != null && !j.task.IsCompleted) busy++;
+        }
+        for (int pass = 0; pass < 2 && busy < ArtWorkers; pass++)
+            foreach (var j in artTmp)
+            {
+                if (busy >= ArtWorkers) break;
+                if (j.task != null || j.urgent != (pass == 0) || !artJobs.ContainsKey(j.key)) continue;
+                if (j.k >= ArtKind.PilotIcon) LoadPilot(); // Resources: main thread only
+                ArtKind k = j.k; int a = j.a, b = j.b, c = j.c;
+                try
+                {
+                    j.task = Task.Run(() =>
+                    {
+                        oneCore = true; // whole images side by side, one core each
+                        try { return BuildArt(k, a, b, c); }
+                        finally { oneCore = false; }
+                    });
+                }
+                catch (System.Exception) { ArtTexture(k, a, b, c); } // no threads: build it here
+                busy++;
+            }
+    }
+
+    static void Finish(ArtJob j)
+    {
+        if (j.done == null && j.k != ArtKind.PilotLive && !artTex.ContainsKey(j.key) && ArtDisk.Enabled)
+        {
+            // nobody is waiting: keep it on disk only, it costs no memory until it is shown
+            var px = JobResult(j);
+            if (px != null) ArtDisk.Write(j.key, ToRaw(px));
+            artJobs.Remove(j.key);
+            return;
+        }
+        Sprite s = j.done != null ? ArtSprite(j.k, j.a, j.b, j.c) : null;
+        if (s == null) ArtTexture(j.k, j.a, j.b, j.c);
+        artJobs.Remove(j.key);
+        j.done?.Invoke(s);
+    }
+
+    // ------------------------------------------------------------------ all cores
+    [System.ThreadStatic] static bool oneCore;
+
+    class RowsJob
+    {
+        public int n, next = -1, done;
+        public System.Action<int> row;
+        public System.Exception error;
+        public readonly ManualResetEventSlim finished = new ManualResetEventSlim(false);
+    }
+
+    /// <summary>Runs row(y) for every y in 0..n-1, spread over all cores (the calling thread
+    /// works too, so it never waits on a busy pool).</summary>
+    static void Rows(int n, System.Action<int> row)
+    {
+        int helpers = oneCore ? 0 : Mathf.Min(System.Environment.ProcessorCount - 1, 7);
+        if (helpers <= 0 || n < 8)
+        {
+            for (int y = 0; y < n; y++) row(y);
+            return;
+        }
+        var job = new RowsJob { n = n, row = row };
+        try { for (int h = 0; h < helpers; h++) ThreadPool.QueueUserWorkItem(RowsWork, job); }
+        catch (System.Exception) { } // no pool: this thread does every row itself
+        RowsWork(job);
+        job.finished.Wait();
+        if (job.error != null) throw job.error;
+    }
+
+    static void RowsWork(object o)
+    {
+        var job = (RowsJob)o;
+        int y;
+        while ((y = Interlocked.Increment(ref job.next)) < job.n)
+        {
+            try { job.row(y); }
+            catch (System.Exception e) { job.error = e; }
+            if (Interlocked.Increment(ref job.done) == job.n) job.finished.Set();
+        }
+    }
+
+    // ------------------------------------------------------------------ disk cache
+    static class ArtDisk
+    {
+        static string dir;
+        static bool init, off;
+
+        public static bool Enabled { get { if (!init) Init(); return !off; } }
+
+        static void Init()
+        {
+            init = true;
+            // the editor always builds fresh art; a new game build starts a new cache
+            if (Application.isEditor) { off = true; return; }
+            try
+            {
+                dir = System.IO.Path.Combine(Application.persistentDataPath, "art");
+                string ver = Application.version + "|" + Application.buildGUID;
+                string vf = System.IO.Path.Combine(dir, "version.txt");
+                if (!System.IO.Directory.Exists(dir) || !System.IO.File.Exists(vf) || System.IO.File.ReadAllText(vf) != ver)
+                {
+                    if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
+                    System.IO.Directory.CreateDirectory(dir);
+                    System.IO.File.WriteAllText(vf, ver);
+                }
+            }
+            catch { off = true; }
+        }
+
+        static string PathOf(string key) => System.IO.Path.Combine(dir, key + ".raw");
+
+        static readonly HashSet<string> known = new HashSet<string>(); // main thread only
+
+        public static bool Has(string key)
+        {
+            if (!Enabled) return false;
+            if (known.Contains(key)) return true;
+            if (!System.IO.File.Exists(PathOf(key))) return false;
+            known.Add(key);
+            return true;
+        }
+
+        public static byte[] Read(string key, int size)
+        {
+            if (!Enabled) return null;
+            try
+            {
+                string p = PathOf(key);
+                if (!System.IO.File.Exists(p)) return null;
+                var b = System.IO.File.ReadAllBytes(p);
+                return b.Length == size ? b : null;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>Saves in the background (written to a temp file, then renamed, so a half
+        /// written file is never read).</summary>
+        public static void Write(string key, byte[] raw)
+        {
+            if (!Enabled || raw == null) return;
+            string p = PathOf(key);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    string tmp = p + "." + Thread.CurrentThread.ManagedThreadId + ".tmp";
+                    System.IO.File.WriteAllBytes(tmp, raw);
+                    if (System.IO.File.Exists(p)) System.IO.File.Delete(p);
+                    System.IO.File.Move(tmp, p);
+                }
+                catch { }
+            });
+        }
     }
 }

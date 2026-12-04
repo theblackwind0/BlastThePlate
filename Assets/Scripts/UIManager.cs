@@ -175,8 +175,6 @@ public partial class UIManager : MonoBehaviour
             UIKit.Img(st, UIKit.Icon(UIIcon.Star), new Color(1f, 0.95f, 0.55f));
             logoSparkles.Add(st);
         }
-        var sub = UIKit.Box(m, "Sub", new Vector2(0.5f, 0.72f), new Vector2(0, -230), new Vector2(1000, 80));
-        Loc.Bind(UIKit.Label(sub, "", 46, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, FontStyle.Normal), "subtitle");
 
         // header: gold on the left, player level with its XP bar on the right
         menuGold = GoldPill(m, new Vector2(0f, 1f), new Vector2(175, -90), new Vector2(300, 96), 50);
@@ -333,6 +331,8 @@ public partial class UIManager : MonoBehaviour
         StartCoroutine(UIKit.PopIn(title, 0.5f));
         StartCoroutine(UIKit.PopIn(blastCard.root, 0.4f, 0.1f));
         StartCoroutine(UIKit.PopIn(craftCard.root, 0.4f, 0.18f));
+        // while the menu is up, build the market and pilot art in the background
+        GunArt.WarmUp(Cosmetics.CharEquipped, Cosmetics.OutfitEquipped);
     }
 
     public static string GunName(int i) => Loc.T("g_" + Guns.Get(i).key + "_name");
@@ -1192,7 +1192,7 @@ public partial class UIManager : MonoBehaviour
         {
             // inventory without any ability yet
             cAccent.color = Disabled;
-            cIcon.sprite = GunArt.Ability(0);
+            SetArt(cIcon, 1, 0, 0);
             cNum.text = ""; cName.text = Loc.T(shopTab == 4 ? "tab_skins" : "tab_abilities"); cTag.text = ""; cStatus.text = "";
             cDesc.text = Loc.T(shopTab == 4 ? "skin_empty" : "ab_empty");
             cSpecialHead.text = ""; cSpecial.text = ""; cSpecialBox.color = Disabled;
@@ -1211,7 +1211,7 @@ public partial class UIManager : MonoBehaviour
         string k = "g_" + g.key + "_";
         Color col = g.fx == GunFx.Prism ? new Color(0.85f, 0.9f, 1f) : g.color;
         cAccent.color = col;
-        cIcon.sprite = GunArt.Icon(gi, shopInventory ? Cosmetics.SkinOn(gi) : -1);
+        SetArt(cIcon, 0, gi, shopInventory ? Cosmetics.SkinOn(gi) : -1);
         cNum.text = gi == 0 ? "" : "#" + gi;
         cName.text = Loc.T(k + "name");
         cTag.text = Loc.T(k + "tag");
@@ -1277,7 +1277,7 @@ public partial class UIManager : MonoBehaviour
         var g = Guns.Get(gi);
         Color col = g.fx == GunFx.Prism ? new Color(0.85f, 0.9f, 1f) : g.color;
         cAccent.color = col;
-        cIcon.sprite = GunArt.Icon(gi);
+        SetArt(cIcon, 0, gi, -1);
         cNum.text = "";
         cName.text = Loc.T("g_" + g.key + "_name");
         cTag.text = Loc.T("up_title");
@@ -1319,7 +1319,7 @@ public partial class UIManager : MonoBehaviour
     {
         var c = Cosmetics.Chars[ci];
         cAccent.color = c.body;
-        cIcon.sprite = GunArt.AlienIcon(ci, Cosmetics.OutfitEquipped);
+        SetArt(cIcon, 2, ci, Cosmetics.OutfitEquipped);
         cNum.text = "";
         cName.text = Loc.T("ch_" + c.key + "_name");
         cTag.text = c.price > 0 ? Loc.T("price", c.price) : Loc.T("free");
@@ -1353,7 +1353,7 @@ public partial class UIManager : MonoBehaviour
         var o = Cosmetics.Outfits[oi];
         Color col = oi == 0 ? new Color(0.6f, 0.9f, 0.6f) : Color.Lerp(o.trim, o.main, 0.3f);
         cAccent.color = col;
-        cIcon.sprite = GunArt.AlienIcon(Cosmetics.CharEquipped, oi); // your current pilot wearing it
+        SetArt(cIcon, 2, Cosmetics.CharEquipped, oi); // your current pilot wearing it
         cNum.text = "";
         cName.text = Loc.T("of_" + o.key + "_name");
         cTag.text = o.price > 0 ? Loc.T("price", o.price) : Loc.T("free");
@@ -1386,7 +1386,7 @@ public partial class UIManager : MonoBehaviour
     {
         var k = Cosmetics.Skins[si];
         cAccent.color = k.b;
-        cIcon.sprite = GunArt.SkinIcon(si);
+        SetArt(cIcon, 0, 0, si);
         cNum.text = "";
         cName.text = Loc.T("sk_" + k.key + "_name");
         cTag.text = Loc.T("price", k.price);
@@ -1458,7 +1458,7 @@ public partial class UIManager : MonoBehaviour
         string k = "ab_" + a.key + "_";
         Color col = a.color;
         cAccent.color = col;
-        cIcon.sprite = GunArt.Ability(ai);
+        SetArt(cIcon, 1, ai, 0);
         cNum.text = "";
         cName.text = Loc.T(k + "name");
         cTag.text = Loc.T("pack_price", a.pack, a.price);
@@ -1665,6 +1665,8 @@ public partial class UIManager : MonoBehaviour
 
     void Update()
     {
+        GunArt.Pump(); // hands over icons built in the background
+        if (menu != null && menu.activeSelf) PrebuildShopTiles();
         if (menu != null && menu.activeSelf && title != null)
         {
             float t = Time.unscaledTime;

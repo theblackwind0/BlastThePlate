@@ -68,6 +68,36 @@ public static class ArtTest
         if (Application.isBatchMode) EditorApplication.Exit(0);
     }
 
+    /// <summary>Times how long each market icon takes to build (cold cache):
+    /// -executeMethod ArtTest.Perf -artOut &lt;txt&gt;.</summary>
+    public static void Perf()
+    {
+        string outPath = "Perf.txt";
+        var args = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-artOut") outPath = args[i + 1];
+        var sb = new System.Text.StringBuilder();
+        var sw = new System.Diagnostics.Stopwatch();
+        System.Action<string, int, System.Action<int>> run = (name, n, f) =>
+        {
+            double tot = 0, mx = 0;
+            for (int i = 0; i < n; i++)
+            {
+                sw.Restart(); f(i); sw.Stop();
+                double ms = sw.Elapsed.TotalMilliseconds; tot += ms; mx = System.Math.Max(mx, ms);
+            }
+            sb.AppendLine(string.Format("{0,-14} n={1,3}  total={2,8:0.0} ms  avg={3,7:0.0}  max={4,7:0.0}", name, n, tot, tot / n, mx));
+        };
+        run("gun", Guns.All.Length, i => GunArt.Icon(i));
+        run("skin", Cosmetics.Skins.Length, i => GunArt.SkinIcon(i));
+        run("outfit", Cosmetics.Outfits.Length, i => GunArt.AlienIcon(0, i));
+        run("ability", Abilities.All.Length, i => GunArt.Ability(i));
+        run("pilotViews", 3, v => GunArt.AlienTexture(0, 1, v));
+        run("skinTex", Cosmetics.Skins.Length, i => GunArt.SkinFullTexture(i));
+        File.WriteAllText(outPath, sb.ToString());
+        Debug.Log("PERF -> " + outPath + " | " + sb);
+        if (Application.isBatchMode) EditorApplication.Exit(0);
+    }
+
     /// <summary>Every outfit as market icon and in the three in-game views, plus the ability
     /// icons: -executeMethod ArtTest.Pilots -artOut &lt;png&gt;.</summary>
     public static void Pilots()

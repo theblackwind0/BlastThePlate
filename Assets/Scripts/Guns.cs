@@ -166,10 +166,10 @@ public static class Abilities
         new AbilityDef { key = "rapid", kind = AbilityKind.Rapid, color = new Color(1f, 0.82f, 0.2f), pack = 3, price = 150, reqLevel = 1, duration = 5f },
         new AbilityDef { key = "joker", kind = AbilityKind.Joker, color = new Color(1f, 0.4f, 0.62f), pack = 5, price = 450, reqLevel = 3 },
         new AbilityDef { key = "timewarp", kind = AbilityKind.TimeWarp, color = new Color(0.4f, 0.72f, 1f), pack = 3, price = 200, reqLevel = 2, duration = 8f },
-        new AbilityDef { key = "bot", kind = AbilityKind.Bot, color = new Color(0.35f, 1f, 0.7f), pack = 1, price = 900, reqLevel = 5 },
+        new AbilityDef { key = "bot", kind = AbilityKind.Bot, color = new Color(0.35f, 1f, 0.7f), pack = 1, price = 900, reqLevel = 9 },
         new AbilityDef { key = "slowtime", kind = AbilityKind.SlowTime, color = new Color(0.78f, 0.55f, 1f), pack = 3, price = 220, reqLevel = 2, duration = 8f },
         new AbilityDef { key = "mega", kind = AbilityKind.MegaBeam, color = new Color(1f, 0.36f, 0.32f), pack = 3, price = 240, reqLevel = 4, duration = 6f },
-        new AbilityDef { key = "precision", kind = AbilityKind.Precision, color = new Color(0.66f, 0.95f, 0.3f), pack = 3, price = 320, reqLevel = 7, duration = 8f, blastOnly = true },
+        new AbilityDef { key = "precision", kind = AbilityKind.Precision, color = new Color(0.66f, 0.95f, 0.3f), pack = 6, price = 320, reqLevel = 3, duration = 8f, blastOnly = true },
         new AbilityDef { key = "emp", kind = AbilityKind.Emp, color = new Color(1f, 0.58f, 0.2f), pack = 2, price = 380, reqLevel = 8, blastOnly = true },
         new AbilityDef { key = "shield", kind = AbilityKind.Shield, color = new Color(0.25f, 0.88f, 0.86f), pack = 3, price = 300, reqLevel = 12, duration = 10f, blastOnly = true },
     };

@@ -114,6 +114,8 @@ public static class BuildScript
         PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.High);
         PlayerSettings.stripEngineCode = true;
         PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.Android, Il2CppCodeGeneration.OptimizeSize);
+        // fastest native code the compiler can make (link-time optimisation), no size cost
+        PlayerSettings.SetIl2CppCompilerConfiguration(NamedBuildTarget.Android, Il2CppCompilerConfiguration.Master);
         PlayerSettings.Android.minifyRelease = true;
 
         try

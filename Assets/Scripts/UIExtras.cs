@@ -85,13 +85,13 @@ public partial class UIManager
     /// <summary>Icon, name and status (owned / price / locked) of one item of the shop tab.</summary>
     void TileInfo(int i, int pl, TileRefs t)
     {
-        Sprite icon; string name, status; Color stCol, accent; bool on = false;
+        int ik = 0, ia = 0, ib = -1; string name, status; Color stCol, accent; bool on = false;
         switch (shopTab)
         {
             case 1:
             {
                 var a = Abilities.Get(i);
-                icon = GunArt.Ability(i); name = Loc.T("ab_" + a.key + "_name"); accent = a.color;
+                ik = 1; ia = i; name = Loc.T("ab_" + a.key + "_name"); accent = a.color;
                 if (shopInventory) { int have = Abilities.Count(i); status = Loc.T("have", have); stCol = have > 0 ? TileOwned : TileLocked; }
                 else if (pl < a.reqLevel) { status = Loc.T("req_lv", a.reqLevel); stCol = TileLocked; }
                 else { status = Loc.T("price", a.price); stCol = TilePrice; }
@@ -100,7 +100,7 @@ public partial class UIManager
             case 3:
             {
                 var o = Cosmetics.Outfits[i];
-                icon = GunArt.AlienIcon(Cosmetics.CharEquipped, i); name = Loc.T("of_" + o.key + "_name");
+                ik = 2; ia = Cosmetics.CharEquipped; ib = i; name = Loc.T("of_" + o.key + "_name");
                 accent = i == 0 ? new Color(0.6f, 0.9f, 0.6f) : Color.Lerp(o.trim, o.main, 0.3f);
                 on = Cosmetics.OutfitEquipped == i;
                 if (Cosmetics.OutfitOwned(i)) { status = Loc.T(on ? "equipped" : "owned"); stCol = TileOwned; }
@@ -111,7 +111,7 @@ public partial class UIManager
             case 4:
             {
                 var k = Cosmetics.Skins[i];
-                icon = GunArt.SkinIcon(i); name = Loc.T("sk_" + k.key + "_name"); accent = k.b;
+                ik = 0; ia = 0; ib = i; name = Loc.T("sk_" + k.key + "_name"); accent = k.b;
                 on = shopInventory && (Cosmetics.SkinOn(Progress.Equipped(false)) == i || Cosmetics.SkinOn(Progress.Equipped(true)) == i);
                 if (Cosmetics.SkinOwned(i)) { status = Loc.T(on ? "equipped" : "owned"); stCol = TileOwned; }
                 else if (pl < k.reqLevel) { status = Loc.T("req_lv", k.reqLevel); stCol = TileLocked; }
@@ -121,14 +121,14 @@ public partial class UIManager
             case 5:
             {
                 var g = Guns.Get(i);
-                icon = GunArt.Icon(i); name = GunName(i); accent = g.fx == GunFx.Prism ? new Color(0.85f, 0.9f, 1f) : g.color;
+                ia = i; name = GunName(i); accent = g.fx == GunFx.Prism ? new Color(0.85f, 0.9f, 1f) : g.color;
                 status = Loc.T("up_title"); stCol = TilePrice;
                 break;
             }
             default:
             {
                 var g = Guns.Get(i);
-                icon = GunArt.Icon(i, shopInventory ? Cosmetics.SkinOn(i) : -1); name = GunName(i);
+                ia = i; ib = shopInventory ? Cosmetics.SkinOn(i) : -1; name = GunName(i);
                 accent = g.fx == GunFx.Prism ? new Color(0.85f, 0.9f, 1f) : g.color;
                 on = shopInventory && (Progress.Equipped(false) == i || Progress.Equipped(true) == i);
                 if (Progress.Owned(i)) { status = Loc.T(on ? "equipped" : "owned"); stCol = TileOwned; }
@@ -137,12 +137,46 @@ public partial class UIManager
                 break;
             }
         }
-        t.icon.sprite = icon;
+        SetArt(t.icon, ik, ia, ib);
         t.name.text = name;
         t.status.text = status;
         t.statusBg.color = stCol;
         t.accent.color = accent;
         t.bg.color = on ? Color.Lerp(CardDark, accent, 0.28f) : CardDark;
+    }
+
+    // which art an Image waits for: a newer request wins over an older one
+    readonly Dictionary<Image, int> artStamp = new Dictionary<Image, int>();
+    int artStampNext;
+
+    /// <summary>Shows a market icon (kind 0 = gun with skin b, 1 = ability, 2 = pilot a in
+    /// outfit b): at once when it is built already, else the slot stays empty while it is built
+    /// in the background and pops in when ready, so the market never waits for art.</summary>
+    void SetArt(Image img, int kind, int a, int b)
+    {
+        int stamp = ++artStampNext;
+        artStamp[img] = stamp;
+        bool now = true;
+        System.Action<Sprite> put = s =>
+        {
+            if (img == null || s == null || !artStamp.TryGetValue(img, out int cur) || cur != stamp) return;
+            img.sprite = s;
+            img.enabled = true;
+            if (!now && img.gameObject.activeInHierarchy) StartCoroutine(UIKit.PopIn(img.transform, 0.2f));
+        };
+        bool ready = kind == 0 ? GunArt.IconAsync(a, b, put) : kind == 1 ? GunArt.AbilityAsync(a, put) : GunArt.AlienIconAsync(a, b, put);
+        now = false;
+        if (!ready) img.enabled = false;
+    }
+
+    /// <summary>Menu idle time: builds the market's tiles ahead (one a frame), so the first
+    /// visit to the market does not create them all at once.</summary>
+    void PrebuildShopTiles()
+    {
+        if (shopGridContent == null || shopTiles.Count >= Guns.All.Length) return;
+        var t = NewTile(shopTiles.Count);
+        t.root.gameObject.SetActive(false);
+        shopTiles.Add(t);
     }
 
     void RefreshShopGrid()

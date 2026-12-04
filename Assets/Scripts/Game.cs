@@ -111,7 +111,7 @@ public class Game : MonoBehaviour
 
     void UpdateWalk()
     {
-        float udt = Mathf.Min(Time.unscaledDeltaTime, 0.05f); // the same pace whatever the time abilities do
+        float udt = Mathf.Min(RealDt, 0.05f); // the same pace whatever the time abilities do
         float moving = 0f;
         walkVel = Vector2.zero;
         if (gunWalking)
@@ -302,10 +302,11 @@ public class Game : MonoBehaviour
         AudioListener.volume = PlayerPrefs.GetInt("sound", 1) == 1 ? 1f : 0f;
         // automated test runs (batch mode, screenshot tours) stay completely silent
         foreach (var arg in System.Environment.GetCommandLineArgs())
-            if (arg == "-autotour" || arg == "-autoshot" || arg == "-introtour" || arg == "-mute") { AudioListener.volume = 0f; AudioListener.pause = true; }
+            if (arg == "-autotour" || arg == "-autoshot" || arg == "-introtour" || arg == "-balancetest" || arg == "-mute") { AudioListener.volume = 0f; AudioListener.pause = true; }
         if (Application.isBatchMode) { AudioListener.volume = 0f; AudioListener.pause = true; }
         Haptics.Enabled = PlayerPrefs.GetInt("vibration", 1) == 1;
         Application.targetFrameRate = 60;
+        LowEnd = (SystemInfo.systemMemorySize > 0 && SystemInfo.systemMemorySize <= 3072) || SystemInfo.processorCount <= 4;
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
         Input.multiTouchEnabled = true;
 
@@ -338,6 +339,7 @@ public class Game : MonoBehaviour
             if (args[i] == "-autoshot") ui.StartCoroutine(AutoShot(args[i + 1]));
             if (args[i] == "-autotour") ui.StartCoroutine(AutoTour(args[i + 1]));
             if (args[i] == "-introtour") ui.StartCoroutine(IntroTour(args[i + 1]));
+            if (args[i] == "-balancetest") ui.StartCoroutine(BalanceTest(args[i + 1]));
         }
     }
 
@@ -883,8 +885,13 @@ public class Game : MonoBehaviour
         return ps;
     }
 
+    // weaker phones (little memory or few cores) draw every other spark: less overdraw
+    static bool LowEnd; // set in Awake
+    int emitCount;
+
     void Emit(Vector2 pos, Vector2 vel, Color c, float size, float life = -1f)
     {
+        if (LowEnd && (++emitCount & 1) == 0) return;
         var ep = new ParticleSystem.EmitParams
         {
             position = new Vector3(pos.x, pos.y, PieceZ - 0.15f),
@@ -1793,6 +1800,10 @@ public class Game : MonoBehaviour
         shapePos.x = Mathf.Clamp(shapePos.x, -halfW + 0.4f, halfW - 0.4f);
     }
 
+    readonly List<int> ptrIds = new List<int>(8);
+    readonly List<Vector2> ptrPos = new List<Vector2>(8);
+    readonly List<bool> ptrBegan = new List<bool>(8), ptrEnds = new List<bool>(8);
+
     void HandleGun(float dt)
     {
         var es = EventSystem.current;
@@ -1800,8 +1811,10 @@ public class Game : MonoBehaviour
         Vector2 screenSum = Vector2.zero;
         bool held = false;
 
-        // gather pointers: real touches, or the mouse as finger 1000 in the editor
-        var ids = new List<int>(); var poss = new List<Vector2>(); var began = new List<bool>(); var ends = new List<bool>();
+        // gather pointers: real touches, or the mouse as finger 1000 in the editor (the lists
+        // are kept between frames: no garbage every frame)
+        var ids = ptrIds; var poss = ptrPos; var began = ptrBegan; var ends = ptrEnds;
+        ids.Clear(); poss.Clear(); began.Clear(); ends.Clear();
         for (int i = 0; i < Input.touchCount; i++)
         {
             var t = Input.GetTouch(i);
@@ -2693,6 +2706,22 @@ public class Game : MonoBehaviour
 
     MeshObj character, charShadow;
     float charHp, charMaxHp = 200f; // pilot health; a fighter beam takes 25 (twin: 35)
+
+    /// <summary>The pilot's health grows with the fighters it faces. Tuned with the balance
+    /// test (-balancetest, every level several runs): an average player who dodges about half
+    /// of the shots always gets through a level (worst run ends with 100+ health left), while
+    /// standing still under fire loses on the later levels. 200 up to one fighter, then in
+    /// step with all the beams a level fires at the pilot: 350 (2 fighters), 450 (twin
+    /// beams), 600 (3), 750 (3 shots a visit), 950 (4), 1150 (5).</summary>
+    static float CharMaxHpFor(int L)
+    {
+        int n = FightersFor(L);
+        if (n <= 1) return 200f;
+        float perShot = L >= 30 ? 35f : 25f;               // twin beams from level 30
+        float shotsPerFighter = L >= 35 ? 10.5f : 7.5f;   // 3 shots a visit from level 35
+        float incoming = n * shotsPerFighter * perShot;    // every beam of a level, none dodged
+        return Mathf.Max(200f, Mathf.Ceil((150f + incoming * 0.52f) / 50f) * 50f);
+    }
     float charFlash;
     Vector2 charPos;                 // the helmet's centre (fighters aim here)
     const float CharSize = 2.35f;
@@ -2783,7 +2812,7 @@ public class Game : MonoBehaviour
             mb.Apply(charShadow.mesh);
         }
         RefreshPilotArt();
-        charMaxHp = 200f;
+        charMaxHp = Craft ? 200f : CharMaxHpFor(level);
         charHp = charMaxHp;
         charFlash = 0f;
         ui.SetCharHp(charHp, charMaxHp, FightersFor(level) > 0 && !Craft, Cosmetics.CharEquipped);
@@ -3173,7 +3202,7 @@ public class Game : MonoBehaviour
             }
             w.m.go.SetActive(true);
             float k = Mathf.Clamp01((level - 5) / 45f);
-            float speed = Mathf.Lerp(1.2f, 1.75f, k);      // a little faster on later levels
+            float speed = Mathf.Lerp(1.6f, 2.25f, k);      // a little faster on later levels
             float weldTime = Mathf.Lerp(0.32f, 0.23f, k);  // seconds per welded spot
             if (w.stun > 0f)
             {
@@ -3208,6 +3237,7 @@ public class Game : MonoBehaviour
                         w.weld = 0f;
                         if (piece.Restore(w.target))
                         {
+                            if (balanceRun) balanceRestores++;
                             if (Random.value < 0.35f) sfx.Play(sfx.weld, 0.25f);
                             w.hasTarget = piece.FindRestorable(w.local, out w.target);
                         }
@@ -3271,7 +3301,7 @@ public class Game : MonoBehaviour
     {
         public MeshObj m, beam, shadow, flashA, flashB;
         public Vector2 pos, home, lockFrom, lockDir, lockTarget;
-        public float hp, cooldown, respawn, hitFlash, fireT, animT, attackT, dieT;
+        public float hp, cooldown, respawn, hitFlash, fireT, animT, attackT, dieT, roll;
         public bool alive, locked, twin, leaving;
         public int shotsLeft, dirSign;
         // where each beam starts (the drone's eye, or its two side guns) and where it goes
@@ -3326,7 +3356,7 @@ public class Game : MonoBehaviour
             f.home = new Vector2(hx, Mathf.Lerp(plateTop + 2.2f, screenTopY - 1.2f, sl.z));
             f.pos = f.home + Vector2.up * 4f;   // they fly in from above
             f.hp = 1f; f.cooldown = 3f; f.hitFlash = 0f; f.locked = false; f.fireT = 0f; f.leaving = false;
-            f.dieT = 0f; f.attackT = 0f; f.animT = Random.value; f.dirSign = 0;
+            f.dieT = 0f; f.attackT = 0f; f.animT = Random.value; f.dirSign = 0; f.roll = 0f;
             // fighters arrive one at a time, a while after the level starts
             f.alive = false;
             // the first visit comes later on early fighter levels, sooner later on
@@ -3358,16 +3388,46 @@ public class Game : MonoBehaviour
         if (f.flashB.go.activeSelf) f.flashB.go.SetActive(false);
     }
 
+    /// <summary>Angle from straight down to the target, + = to the right of the drone.</summary>
+    static float FacingOff(Fighter f, Vector2 target)
+    {
+        Vector2 d = target - f.pos;
+        return Mathf.DeltaAngle(-90f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
+    }
+
     /// <summary>Which way the drone faces: -1 down-left, 0 down, 1 down-right, with a little
     /// hysteresis so it never flickers between two frames.</summary>
     static int DirSignTo(Fighter f, Vector2 target)
     {
-        Vector2 d = target - f.pos;
-        float off = Mathf.DeltaAngle(-90f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg); // + = to the right
-        const float enter = 27f, exit = 18f;
+        float off = FacingOff(f, target);
+        const float enter = 13f, exit = 7f;
         if (f.dirSign == 0) return off > enter ? 1 : off < -enter ? -1 : 0;
         if (f.dirSign == 1) return off >= exit ? 1 : off < -enter ? -1 : 0;
         return off <= -exit ? -1 : off > enter ? 1 : 0;
+    }
+
+    static Vector2 Rot(Vector2 v, float deg)
+    {
+        float r = deg * Mathf.Deg2Rad, c = Mathf.Cos(r), sn = Mathf.Sin(r);
+        return new Vector2(v.x * c - v.y * sn, v.x * sn + v.y * c);
+    }
+
+    // the turned (SE/SW) drone frame looks about this far off straight down
+    const float DroneTurnDeg = 26f;
+
+    /// <summary>The drone also leans (rolls) the rest of the way so its eye and guns point right
+    /// at the pilot, not just roughly that way.</summary>
+    static float RollTo(Fighter f, Vector2 target)
+    {
+        float rest = FacingOff(f, target) - f.dirSign * DroneTurnDeg;
+        return Mathf.Clamp(rest, -24f, 24f);
+    }
+
+    /// <summary>Faces the pilot: picks the frame and eases the lean toward it.</summary>
+    void FaceTarget(Fighter f, Vector2 target, float dt)
+    {
+        f.dirSign = DirSignTo(f, target);
+        f.roll = Mathf.LerpAngle(f.roll, RollTo(f, target), Mathf.Clamp01(dt * 10f));
     }
 
     /// <summary>Beam origins on the sprite (eye, or both side guns) aimed at the locked target.</summary>
@@ -3377,7 +3437,9 @@ public class Game : MonoBehaviour
         for (int i = 0; i < f.Beams; i++)
         {
             Vector2 l = BotArt.Muzzle(f.dirSign, f.twin ? 1 + i : 0);
-            f.org[i] = f.pos + new Vector2(l.x * w, l.y * h);
+            // the sprite leans by f.roll (in its own plane, before the tilt)
+            Vector2 q = Rot(new Vector2(l.x * w, l.y * w * BotArt.DroneAspect), f.roll);
+            f.org[i] = f.pos + new Vector2(q.x, q.y * TiltCos);
             Vector2 d = f.lockTarget - f.org[i];
             f.bdir[i] = d.sqrMagnitude > 0.0001f ? d.normalized : Vector2.down;
         }
@@ -3420,7 +3482,7 @@ public class Game : MonoBehaviour
                 {
                     // a new visit: fly in, fire 2 (later 3) times, then leave
                     f.alive = true; f.leaving = false; f.hp = 1f; f.pos = f.home + Vector2.up * 4f; f.cooldown = 2.8f; f.locked = false; f.fireT = 0f;
-                    f.attackT = 0f; f.dirSign = 0;
+                    f.attackT = 0f; f.dirSign = DirSignTo(f, charPos); f.roll = RollTo(f, charPos);
                     f.shotsLeft = level >= 35 ? 3 : 2;
                 }
                 continue;
@@ -3452,6 +3514,7 @@ public class Game : MonoBehaviour
                 f.lockFrom = f.pos;
                 f.lockTarget = charPos;
                 f.dirSign = DirSignTo(f, charPos);
+                f.roll = RollTo(f, charPos);
                 ComputeMuzzles(f);
                 sfx.Play(sfx.click, 0.35f);
             }
@@ -3462,6 +3525,7 @@ public class Game : MonoBehaviour
                 f.fireT = FireTime;
                 f.attackT = BotArt.Duration(BotArt.Anim.Attack);
                 f.shotsLeft--;
+                if (balanceRun) balanceShots++;
                 f.cooldown = Mathf.Lerp(5f, 4f, k) + Random.Range(0f, 1.2f); // spaced shots, never a storm
                 sfx.Play(sfx.zap, 0.6f);
                 shake = Mathf.Max(shake, 0.05f);
@@ -3500,7 +3564,7 @@ public class Game : MonoBehaviour
         float jx = f.hitFlash > 0f ? Random.Range(-0.05f, 0.05f) : 0f;
         if (!f.m.go.activeSelf) f.m.go.SetActive(true);
         f.m.tr.position = new Vector3(f.pos.x + jx, f.pos.y + bob, GunZ + 0.05f);
-        f.m.tr.rotation = Quaternion.Euler(Tilt, 0, 0);
+        f.m.tr.rotation = Quaternion.Euler(Tilt, 0, 0) * Quaternion.Euler(0, 0, f.roll);
         f.m.tr.localScale = new Vector3(w, w * BotArt.DroneAspect, 1f);
         BotArt.SetDroneFrame(f.m.mesh, anim, f.dirSign, BotArt.Frame(anim, t, loop), tint);
         if (!f.shadow.go.activeSelf) f.shadow.go.SetActive(true);
@@ -3512,7 +3576,9 @@ public class Game : MonoBehaviour
     void DrawFighter(Fighter f, float width)
     {
         bool hurt = f.hitFlash > 0f;
-        if (!f.locked && f.fireT <= 0f) f.dirSign = DirSignTo(f, charPos);
+        // always turned toward the pilot, also while flying in and leaving; frozen on the
+        // locked line while it aims and fires
+        if (!f.locked && f.fireT <= 0f) FaceTarget(f, charPos, Time.deltaTime);
         var anim = hurt ? BotArt.Anim.Hurt : f.attackT > 0f ? BotArt.Anim.Attack : BotArt.Anim.Idle;
         float at = anim == BotArt.Anim.Attack ? BotArt.Duration(BotArt.Anim.Attack) - f.attackT : f.animT;
         Color tint = BotTint();
@@ -3797,6 +3863,7 @@ public class Game : MonoBehaviour
     void CharacterHit(Vector2 from, float damage)
     {
         if (state != GameState.Playing || charInvuln > 0f) return;
+        if (balanceRun) { balanceHits++; balanceDamage += damage; if (balanceGod) damage = 0f; }
         charHp = Mathf.Max(0f, charHp - damage);
         ui.Popup("-" + Mathf.RoundToInt(damage), new Vector3(charPos.x, charPos.y + 1.2f, GunZ), new Color(1f, 0.45f, 0.45f));
         AddRing(charPos, new Color(1f, 0.4f, 0.4f), 1.4f, 0.35f);
@@ -3962,9 +4029,12 @@ public class Game : MonoBehaviour
         curSpeed = Mathf.Max(curSpeed, (shapePos.y - moldY) / 0.7f);
     }
 
+    /// <summary>Real seconds this frame (the balance test runs on a fixed game step).</summary>
+    float RealDt => balanceRun ? Time.captureDeltaTime : Time.unscaledDeltaTime;
+
     void UpdateAbilities()
     {
-        float udt = Time.unscaledDeltaTime;
+        float udt = RealDt;
         if (rapidT > 0f)
         {
             rapidT = Mathf.Max(0f, rapidT - udt);
@@ -4277,7 +4347,8 @@ public class Game : MonoBehaviour
         if (state != GameState.Playing) yield break;
         slowMo = true;
         Time.timeScale = scale * BaseTimeScale;
-        yield return new WaitForSecondsRealtime(duration);
+        if (balanceRun) yield return new WaitForSeconds(duration * scale * BaseTimeScale);
+        else yield return new WaitForSecondsRealtime(duration);
         slowMo = false;
         if (state != GameState.Paused) Time.timeScale = BaseTimeScale;
     }
@@ -4611,6 +4682,246 @@ public class Game : MonoBehaviour
         yield return new WaitForSecondsRealtime(0.3f);
         autoFingers = 0;
         yield return new WaitForSecondsRealtime(1f);
+        Application.Quit();
+    }
+
+    // ------------------------------------------------------------------ balance test
+    // -balancetest <out.csv> [-levels a-b] [-dodge 0..1] [-zap 0..1] [-god] [-seed n]
+    // Plays Blast levels with an autoplayer on a fixed 60 fps step, as fast as the machine
+    // runs. The autoplayer is an average player with the starting gun and no abilities: it
+    // carves the excess nearest its hand first at a human hand speed, zaps a share of the
+    // worker bots after a moment, and dodges a share of the fighters' locked shots by walking
+    // the pilot off the aiming line after a human reaction time. Per level it logs the pieces
+    // passed and lost, how much of its fall time each piece needed, the shots fired at the
+    // pilot, the hits and the damage taken, and whether the pilot went down. -god keeps the
+    // pilot alive to measure the damage of a whole level.
+    bool balanceRun, balanceGod;
+    float balanceDamage;
+    int balanceHits, balanceShots, balanceRestores;
+
+    static float ArgF(string name, float def)
+    {
+        var a = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < a.Length - 1; i++)
+            if (a[i] == name && float.TryParse(a[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v)) return v;
+        return def;
+    }
+
+    readonly List<int> excessIdx = new List<int>();
+
+    /// <summary>Balance test: the beam from the gun tip toward a spot first meets material
+    /// outside the shape (it would not have to burn through the shape to get there).</summary>
+    bool ReachFromGun(Vector2 tipW, Vector2 cellW)
+    {
+        Vector2 d = cellW - tipW;
+        float len = d.magnitude;
+        if (len < 0.01f) return true;
+        d /= len;
+        float step = piece.CellSize * 0.6f;
+        for (float t = 0f; t <= len + step; t += step)
+        {
+            Vector2 p = tipW + d * t;
+            Vector2 local = piece.tr.InverseTransformPoint(new Vector3(p.x, p.y, PieceZ));
+            if (piece.SolidAt(local)) return piece.ZoneAt(local) >= 2;
+        }
+        return true;
+    }
+
+    static bool ArgB(string name) => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), name) >= 0;
+
+    IEnumerator BalanceTest(string outPath)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        int L0 = 1, L1 = UIManager.LevelCount;
+        var av = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < av.Length - 1; i++)
+            if (av[i] == "-levels")
+            {
+                var parts = av[i + 1].Split('-');
+                int.TryParse(parts[0], out L0);
+                if (parts.Length > 1) int.TryParse(parts[1], out L1);
+            }
+        float dodge = ArgF("-dodge", 0.5f), zap = ArgF("-zap", 0.6f), hand = ArgF("-hand", 7f);
+        int seed = Mathf.RoundToInt(ArgF("-seed", 1f));
+        balanceGod = ArgB("-god");
+        balanceRun = true;
+        PlayerPrefs.DeleteAll();
+        PlayerPrefs.SetInt("tutorial_done", 1);
+        PlayerPrefs.SetInt("hint_workers", 1);
+        PlayerPrefs.SetInt("hint_fighters", 1);
+        Progress.Equip(false, 0);
+        // fixed 60 fps game step, run as fast as possible, no rendering needed
+        Application.targetFrameRate = -1;
+        QualitySettings.vSyncCount = 0;
+        Time.captureDeltaTime = 1f / 60f;
+        cam.cullingMask = 0; // draws nothing, but stays the main camera for the UI maths
+        yield return null;
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("level,fighters,workers,timed,pieces,passed,lost,result,levelTime,maxNeed,avgNeed,shots,hits,damage,maxHp,hpLeft,zaps,dodges,walks,uRatio");
+        var pieces = new System.Text.StringBuilder("level,piece,fall,clearAt,pass,overStrict,solid,restores,excessStart\n");
+        var dodgeDecided = new Dictionary<Fighter, bool>();
+        for (int L = L0; L <= L1; L++)
+        {
+            Random.InitState(seed * 1000 + L);
+            mode = PlayMode.Blast;
+            score = 0;
+            level = L;
+            StartLevel();
+            balanceDamage = 0f; balanceHits = 0; balanceShots = 0;
+            int zaps = 0, dodges = 0, walks = 0, passed = 0, lost = 0, seenDone = 0, livesBefore = lives;
+            float walkWait = 0f, dodgeHold = 0f; bool haveTarget = false; int targetCell = 0;
+            float tLevel = 0f, maxNeed = 0f, sumNeed = 0f; int needN = 0;
+            float pieceT = 0f, pieceFall = 0f, clearAt = -1f; bool counting = false; int lastOs = 0, restores0 = 0, excess0 = 0;
+            Vector2 hand2 = new Vector2(0f, 2f);
+            float dodgeAt = -1f; Fighter dodgeFrom = null;
+            int zapTarget = -1; var zapSeen = new float[workers.Count + 16]; var zapPlan = new int[workers.Count + 16];
+            dodgeDecided.Clear();
+            float u0 = Time.unscaledTime;
+            while (state == GameState.Playing && tLevel < 900f)
+            {
+                float dt = Time.deltaTime;
+                tLevel += dt;
+                // a new piece: start its clock
+                if (shapeActive && !counting) { counting = true; pieceT = 0f; pieceFall = curFallTime; clearAt = -1f; restores0 = balanceRestores; excess0 = piece.CountOutsideTarget(); }
+                if (counting) pieceT += dt;
+                if (shapesDone != seenDone)
+                {
+                    seenDone = shapesDone;
+                    bool okP = lives >= livesBefore;
+                    if (!okP) lost++; else passed++;
+                    pieces.Append(L).Append(',').Append(seenDone).Append(',').Append(pieceFall.ToString("0.0", inv)).Append(',').Append(clearAt.ToString("0.0", inv)).Append(',').Append(okP ? 1 : 0).Append(',').Append(lastOs).Append(',').Append(piece.solid).Append(',').Append(balanceRestores - restores0).Append(',').Append(excess0).Append('\n');
+                    livesBefore = lives;
+                    float need = clearAt >= 0f ? clearAt / Mathf.Max(0.1f, pieceFall) : 1.5f;
+                    maxNeed = Mathf.Max(maxNeed, need); sumNeed += need; needN++;
+                    counting = false;
+                }
+                // dodge: a share of the locked shots, after a reaction time, sideways off the line
+                foreach (var f in fighters)
+                {
+                    if (!f.alive || !f.locked) { dodgeDecided.Remove(f); continue; }
+                    if (dodgeDecided.ContainsKey(f)) continue;
+                    bool d = Random.value < dodge;
+                    dodgeDecided[f] = d;
+                    if (d && dodgeAt < 0f) { dodgeAt = Random.Range(0.18f, 0.42f); dodgeFrom = f; }
+                }
+                if (dodgeAt >= 0f)
+                {
+                    dodgeAt -= dt;
+                    if (dodgeAt < 0f)
+                    {
+                        dodgeAt = -1f;
+                        if (dodgeFrom != null && dodgeFrom.locked)
+                        {
+                            Vector2 perp = new Vector2(-dodgeFrom.lockDir.y, dodgeFrom.lockDir.x);
+                            Vector2 g1 = gunPos + perp * 1.9f, g2 = gunPos - perp * 1.9f;
+                            Vector2 c1 = new Vector2(Mathf.Clamp(g1.x, gunMin.x, gunMax.x), Mathf.Clamp(g1.y, gunMin.y, gunMax.y));
+                            Vector2 c2 = new Vector2(Mathf.Clamp(g2.x, gunMin.x, gunMax.x), Mathf.Clamp(g2.y, gunMin.y, gunMax.y));
+                            gunGoal = (c1 - gunPos).magnitude >= (c2 - gunPos).magnitude ? c1 : c2;
+                            gunWalking = true;
+                            dodges++;
+                            dodgeHold = 0.9f;
+                        }
+                        dodgeFrom = null;
+                    }
+                }
+                // workers: notice one after a moment, then zap it (0.5 s of beam) instead of carving
+                bool zapping = false;
+                if (shapeActive)
+                {
+                    if (zapTarget >= 0 && (zapTarget >= workers.Count || workers[zapTarget].gone || !workers[zapTarget].m.go.activeSelf)) zapTarget = -1;
+                    for (int i = 0; i < workers.Count && i < zapSeen.Length; i++)
+                    {
+                        var w = workers[i];
+                        if (w.gone || !w.m.go.activeSelf || w.stun > 0.35f) { if (w.gone) { zapSeen[i] = 0f; zapPlan[i] = 0; } continue; }
+                        if (zapPlan[i] == 0) zapPlan[i] = Random.value < zap ? 1 : 2;
+                        zapSeen[i] += dt;
+                        if (zapTarget < 0 && zapPlan[i] == 1 && zapSeen[i] > 1.0f) zapTarget = i;
+                    }
+                    if (zapTarget >= 0)
+                    {
+                        zapping = true;
+                        autoFingers = 0;
+                        ShootWorker(dt, zapTarget);
+                        if (workers[zapTarget].gone) { zaps++; zapTarget = -1; }
+                    }
+                }
+                // carve like a player: aim at excess the beam can reach from where the gun
+                // stands (never through the shape), the nearest to the hand first; lift the
+                // finger to move to a far spot; walk around the piece when none is in reach
+                if (!zapping)
+                {
+                    walkWait -= dt; dodgeHold -= dt;
+                    if (shapeActive && (Time.frameCount % 5) == 0) piece.CollectExcess(3, excessIdx);
+                    bool aimed = false;
+                    if (shapeActive && excessIdx.Count > 0)
+                    {
+                        Vector2 tip = GunTip();
+                        if (!haveTarget || !piece.Get(targetCell % Carvable.N, targetCell / Carvable.N) || !ReachFromGun(tip, piece.tr.TransformPoint(piece.CellCenterOf(targetCell))))
+                        {
+                            haveTarget = false;
+                            float best = float.MaxValue;
+                            for (int q = 0; q < 40; q++)
+                            {
+                                int ci = excessIdx[Random.Range(0, excessIdx.Count)];
+                                Vector2 cw = piece.tr.TransformPoint(piece.CellCenterOf(ci));
+                                float dd = (cw - hand2).sqrMagnitude;
+                                if (dd >= best || !ReachFromGun(tip, cw)) continue;
+                                best = dd; targetCell = ci; haveTarget = true;
+                            }
+                        }
+                        if (haveTarget)
+                        {
+                            // then follow the nearest reachable excess around it (sweeping)
+                            if (piece.NearestExcess(piece.tr.InverseTransformPoint(hand2), 3, out Vector2 nl))
+                            {
+                                Vector2 nw = piece.tr.TransformPoint(nl);
+                                if ((nw - hand2).magnitude < 0.6f && ReachFromGun(tip, nw)) targetCell = piece.CellIndexAt(nl);
+                            }
+                            Vector2 tw = piece.tr.TransformPoint(piece.CellCenterOf(targetCell));
+                            bool far = (tw - hand2).magnitude > 0.7f;
+                            hand2 = Vector2.MoveTowards(hand2, tw, (far ? hand * 2f : hand) * dt);
+                            autoAim = hand2;
+                            autoFingers = far ? 0 : 1;
+                            aimed = true;
+                        }
+                        else if (walkWait <= 0f && dodgeHold <= 0f)
+                        {
+                            // nothing in reach: walk to the side where the excess is left
+                            Vector2 cen = Vector2.zero;
+                            for (int q = 0; q < excessIdx.Count; q++) cen += piece.CellCenterOf(excessIdx[q]);
+                            cen /= excessIdx.Count;
+                            Vector2 cw = piece.tr.TransformPoint(cen);
+                            Vector2 outDir = cw - (Vector2)shapePos;
+                            outDir = outDir.sqrMagnitude > 0.01f ? outDir.normalized : Vector2.up;
+                            Vector2 goal = cw + outDir * 2.6f;
+                            gunGoal = new Vector2(Mathf.Clamp(goal.x, gunMin.x, gunMax.x), Mathf.Clamp(goal.y, gunMin.y, gunMax.y));
+                            gunWalking = true;
+                            walkWait = 0.9f;
+                            walks++;
+                        }
+                    }
+                    if (!aimed) autoFingers = 0;
+                }
+                if (shapeActive && (Time.frameCount % 6) == 0)
+                {
+                    piece.EvaluateZones(MoldArea, false, out lastOs, out _);
+                    EvaluateFit(false, out FitState fs);
+                    if (fs != FitState.Overflow && clearAt < 0f) clearAt = pieceT;
+                }
+                yield return null;
+            }
+            autoFingers = 0;
+            string result = state == GameState.LevelComplete ? "complete" : state == GameState.GameOver ? (charHp <= 0f ? "pilot_down" : "lives_out") : "timeout";
+            sb.AppendLine(string.Join(",", new[] {
+                L.ToString(), FightersFor(L).ToString(), WorkersFor(L).ToString(), cfg.timed ? "1" : "0",
+                (passed + lost).ToString(), passed.ToString(), lost.ToString(), result,
+                tLevel.ToString("0.0", inv), maxNeed.ToString("0.00", inv), (sumNeed / Mathf.Max(1, needN)).ToString("0.00", inv),
+                balanceShots.ToString(), balanceHits.ToString(), balanceDamage.ToString("0", inv),
+                charMaxHp.ToString("0", inv), charHp.ToString("0", inv), zaps.ToString(), dodges.ToString(), walks.ToString(), ((Time.unscaledTime - u0) / Mathf.Max(0.01f, tLevel)).ToString("0.00", inv) }));
+            System.IO.File.WriteAllText(outPath, sb.ToString());
+            System.IO.File.WriteAllText(outPath + ".pieces.csv", pieces.ToString());
+            yield return null;
+        }
         Application.Quit();
     }
 }
