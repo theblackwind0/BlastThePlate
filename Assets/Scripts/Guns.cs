@@ -274,21 +274,21 @@ public static class Cosmetics
         new SkinDef { key = "holo", a = C(140, 200, 255), b = C(255, 150, 240), price = 3200, reqLevel = 14, pattern = 15 },
     };
 
-    // military outfits (GunArt.Looks draws each style); main/trim colour the market tiles
+    // spacesuits (GunArt.Looks draws each style); main/trim colour the market tiles
     public static readonly OutfitDef[] Outfits =
     {
-        new OutfitDef { key = "piyade", main = C(108, 118, 66), trim = C(62, 84, 44), price = 0, reqLevel = 1, style = 0 },
-        new OutfitDef { key = "col", main = C(204, 178, 128), trim = C(255, 160, 40), price = 300, reqLevel = 1, style = 1 },
-        new OutfitDef { key = "kis", main = C(236, 242, 248), trim = C(200, 60, 60), price = 450, reqLevel = 2, style = 2 },
-        new OutfitDef { key = "sehir", main = C(130, 134, 142), trim = C(100, 255, 130), price = 600, reqLevel = 3, style = 3 },
-        new OutfitDef { key = "deniz", main = C(64, 82, 120), trim = C(110, 128, 160), price = 800, reqLevel = 4, style = 8 },
-        new OutfitDef { key = "telsiz", main = C(148, 138, 102), trim = C(110, 118, 80), price = 950, reqLevel = 5, style = 9 },
-        new OutfitDef { key = "tank", main = C(80, 84, 56), trim = C(120, 150, 160), price = 1100, reqLevel = 6, style = 6 },
-        new OutfitDef { key = "keskin", main = C(86, 104, 54), trim = C(120, 96, 60), price = 1300, reqLevel = 7, style = 5 },
-        new OutfitDef { key = "pilot", main = C(120, 130, 100), trim = C(225, 90, 40), price = 1600, reqLevel = 8, style = 7 },
-        new OutfitDef { key = "ozel", main = C(56, 58, 64), trim = C(140, 24, 40), price = 1900, reqLevel = 10, style = 4 },
-        new OutfitDef { key = "uzay", main = C(76, 84, 98), trim = C(80, 240, 255), price = 2300, reqLevel = 11, style = 10 },
-        new OutfitDef { key = "general", main = C(70, 80, 52), trim = C(255, 205, 70), price = 2800, reqLevel = 12, style = 11 },
+        new OutfitDef { key = "kasif", main = C(236, 238, 244), trim = C(64, 122, 230), price = 0, reqLevel = 1, style = 0 },
+        new OutfitDef { key = "turuncu", main = C(255, 132, 36), trim = C(56, 104, 216), price = 300, reqLevel = 1, style = 1 },
+        new OutfitDef { key = "ay", main = C(242, 242, 234), trim = C(250, 190, 66), price = 450, reqLevel = 2, style = 2 },
+        new OutfitDef { key = "mars", main = C(220, 128, 82), trim = C(255, 240, 150), price = 600, reqLevel = 3, style = 3 },
+        new OutfitDef { key = "muhendis", main = C(56, 102, 184), trim = C(255, 198, 52), price = 800, reqLevel = 4, style = 4 },
+        new OutfitDef { key = "buz", main = C(220, 238, 255), trim = C(76, 190, 255), price = 950, reqLevel = 5, style = 5 },
+        new OutfitDef { key = "derin", main = C(34, 42, 66), trim = C(76, 242, 255), price = 1100, reqLevel = 6, style = 6 },
+        new OutfitDef { key = "nebula", main = C(112, 62, 184), trim = C(255, 118, 220), price = 1300, reqLevel = 7, style = 7 },
+        new OutfitDef { key = "jetpack", main = C(164, 174, 190), trim = C(235, 52, 52), price = 1600, reqLevel = 8, style = 8 },
+        new OutfitDef { key = "gunes", main = C(245, 194, 72), trim = C(255, 242, 180), price = 1900, reqLevel = 10, style = 9 },
+        new OutfitDef { key = "komutan", main = C(244, 244, 248), trim = C(216, 36, 46), price = 2300, reqLevel = 11, style = 10 },
+        new OutfitDef { key = "galaksi", main = C(28, 28, 34), trim = C(255, 205, 70), price = 2800, reqLevel = 12, style = 11 },
     };
 
     public static bool OutfitOwned(int i) => i == 0 || PlayerPrefs.GetInt("of_own_" + Outfits[i].key, 0) == 1;

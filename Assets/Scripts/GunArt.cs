@@ -484,51 +484,41 @@ public static class GunArt
     static bool Legs(Vector2 q) => q.y < -0.39f;
     static bool Boots(Vector2 q) => q.y < -0.45f;
 
-    // ---------------------------------------------------------------- military outfits
-    // Every outfit is a military look: a camouflage (or plain) uniform with a belt, pouches and
-    // boots on the body, and a piece of headgear over the glass helmet (combat helmet, beret,
-    // ghillie hood, tank or flight helmet, boonie hat, armoured helmet, officer's cap) with its
-    // own details: goggles, night vision, headset, visor, badges, epaulettes...
-    static readonly Vector2 HelmC = new Vector2(0f, -0.035f); // centre of the glass helmet
+    // ---------------------------------------------------------------- astronaut outfits
+    // Every outfit is a spacesuit: on the body a suit with a chest control unit, mission patch,
+    // waist ring, knee joints and moon boots; around the glass dome a metal neck ring and
+    // themed helmet hardware (shells, visors, lamps, antennas, a thermal hood, a planet ring);
+    // behind the pilot a life-support pack (a jetpack or solar wings on some suits).
+    static readonly Vector2 HelmC = new Vector2(0f, -0.03f); // centre of the glass helmet
 
-    class MilLook
+    class SpaceLook
     {
-        public Color[] pal; public float scale = 26f; public bool digital;
-        public Color plain, boots, belt, buckle, glove;
-        public Color Sleeve => pal != null ? pal[0] : plain;
+        public Color suit, trim, joint, boots, glove, collar, pack;
+        public Color Sleeve => suit;
     }
 
     static Color C3(float r, float g, float b) => new Color(r, g, b);
-    static readonly Color[] PalWood = { C3(0.42f, 0.46f, 0.26f), C3(0.24f, 0.33f, 0.17f), C3(0.43f, 0.32f, 0.2f), C3(0.14f, 0.14f, 0.11f) };
-    static readonly Color[] PalDesert = { C3(0.8f, 0.7f, 0.5f), C3(0.65f, 0.52f, 0.34f), C3(0.9f, 0.83f, 0.66f) };
-    static readonly Color[] PalSnow = { C3(0.94f, 0.96f, 0.98f), C3(0.75f, 0.79f, 0.84f), C3(0.57f, 0.61f, 0.67f) };
-    static readonly Color[] PalUrban = { C3(0.52f, 0.54f, 0.57f), C3(0.33f, 0.34f, 0.38f), C3(0.72f, 0.73f, 0.75f), C3(0.19f, 0.19f, 0.21f) };
-    static readonly Color[] PalNight = { C3(0.22f, 0.23f, 0.25f), C3(0.13f, 0.13f, 0.15f), C3(0.32f, 0.33f, 0.29f) };
-    static readonly Color[] PalGhillie = { C3(0.34f, 0.41f, 0.21f), C3(0.22f, 0.3f, 0.14f), C3(0.47f, 0.44f, 0.27f), C3(0.38f, 0.29f, 0.17f) };
-    static readonly Color[] PalNavy = { C3(0.25f, 0.32f, 0.47f), C3(0.15f, 0.2f, 0.32f), C3(0.43f, 0.5f, 0.63f), C3(0.09f, 0.11f, 0.18f) };
-    static readonly Color[] PalMulti = { C3(0.58f, 0.54f, 0.4f), C3(0.43f, 0.46f, 0.31f), C3(0.69f, 0.61f, 0.45f), C3(0.33f, 0.29f, 0.21f) };
-
-    static readonly Color Black = C3(0.15f, 0.15f, 0.16f), Steel = C3(0.62f, 0.64f, 0.68f), Brass = C3(0.85f, 0.7f, 0.3f);
-    static readonly Color Gold = C3(1f, 0.8f, 0.28f), Cyan = C3(0.3f, 0.95f, 1f);
+    static readonly Color Steel = C3(0.7f, 0.73f, 0.78f), Gold = C3(1f, 0.8f, 0.28f), Cyan = C3(0.3f, 0.95f, 1f);
+    static readonly Color Lens = C3(1f, 0.95f, 0.6f), DarkMetal = C3(0.22f, 0.24f, 0.28f);
 
     // one look per outfit style (Cosmetics.Outfits[i].style)
-    static readonly MilLook[] Looks =
+    static readonly SpaceLook[] Looks =
     {
-        new MilLook { pal = PalWood, boots = Black, belt = C3(0.2f, 0.21f, 0.15f), buckle = Steel, glove = Black },                                   // 0 infantry
-        new MilLook { pal = PalDesert, scale = 22f, boots = C3(0.62f, 0.5f, 0.33f), belt = C3(0.5f, 0.4f, 0.26f), buckle = Brass, glove = C3(0.66f, 0.55f, 0.38f) }, // 1 desert
-        new MilLook { pal = PalSnow, boots = C3(0.85f, 0.87f, 0.9f), belt = C3(0.62f, 0.65f, 0.7f), buckle = Steel, glove = C3(0.92f, 0.94f, 0.96f) },  // 2 arctic
-        new MilLook { pal = PalUrban, digital = true, scale = 30f, boots = Black, belt = Black, buckle = Steel, glove = Black },                          // 3 urban
-        new MilLook { pal = PalNight, boots = Black, belt = C3(0.1f, 0.1f, 0.11f), buckle = Steel, glove = Black },                                     // 4 special forces
-        new MilLook { pal = PalGhillie, scale = 44f, boots = C3(0.3f, 0.24f, 0.16f), belt = C3(0.25f, 0.22f, 0.15f), buckle = Steel, glove = C3(0.28f, 0.3f, 0.18f) }, // 5 sniper
-        new MilLook { plain = C3(0.31f, 0.33f, 0.22f), boots = Black, belt = C3(0.36f, 0.27f, 0.18f), buckle = Brass, glove = C3(0.36f, 0.27f, 0.18f) }, // 6 tank
-        new MilLook { plain = C3(0.47f, 0.51f, 0.39f), boots = Black, belt = C3(0.3f, 0.32f, 0.25f), buckle = Steel, glove = Black },                   // 7 pilot
-        new MilLook { pal = PalNavy, digital = true, scale = 30f, boots = Black, belt = C3(0.12f, 0.15f, 0.24f), buckle = Steel, glove = Black },       // 8 navy
-        new MilLook { pal = PalMulti, boots = C3(0.5f, 0.42f, 0.3f), belt = C3(0.4f, 0.38f, 0.27f), buckle = Steel, glove = C3(0.42f, 0.4f, 0.28f) },  // 9 radio
-        new MilLook { plain = C3(0.3f, 0.33f, 0.38f), boots = C3(0.2f, 0.22f, 0.26f), belt = C3(0.18f, 0.2f, 0.24f), buckle = Cyan, glove = C3(0.22f, 0.24f, 0.28f) }, // 10 space marine
-        new MilLook { plain = C3(0.27f, 0.31f, 0.2f), boots = C3(0.07f, 0.07f, 0.08f), belt = C3(0.35f, 0.22f, 0.12f), buckle = Gold, glove = C3(0.95f, 0.95f, 0.93f) }, // 11 general
+        new SpaceLook { suit = C3(0.93f, 0.94f, 0.96f), trim = C3(0.25f, 0.48f, 0.9f), joint = C3(0.66f, 0.7f, 0.76f), boots = C3(0.86f, 0.87f, 0.9f), glove = C3(0.9f, 0.91f, 0.93f), collar = Steel, pack = C3(0.88f, 0.89f, 0.92f) },                   // 0 explorer
+        new SpaceLook { suit = C3(1f, 0.52f, 0.14f), trim = C3(0.2f, 0.4f, 0.85f), joint = C3(0.78f, 0.38f, 0.1f), boots = C3(0.16f, 0.16f, 0.18f), glove = C3(0.94f, 0.94f, 0.95f), collar = C3(0.22f, 0.42f, 0.88f), pack = C3(0.9f, 0.9f, 0.92f) },   // 1 launch crew
+        new SpaceLook { suit = C3(0.95f, 0.95f, 0.92f), trim = C3(0.85f, 0.22f, 0.2f), joint = C3(0.74f, 0.74f, 0.72f), boots = C3(0.66f, 0.66f, 0.68f), glove = C3(0.3f, 0.36f, 0.52f), collar = C3(0.85f, 0.26f, 0.22f), pack = C3(0.92f, 0.92f, 0.9f) },  // 2 moonwalker
+        new SpaceLook { suit = C3(0.86f, 0.5f, 0.32f), trim = C3(0.32f, 0.28f, 0.26f), joint = C3(0.58f, 0.32f, 0.2f), boots = C3(0.32f, 0.24f, 0.2f), glove = C3(0.36f, 0.3f, 0.27f), collar = C3(0.56f, 0.57f, 0.6f), pack = C3(0.5f, 0.42f, 0.38f) },     // 3 mars colonist
+        new SpaceLook { suit = C3(0.22f, 0.4f, 0.72f), trim = C3(1f, 0.78f, 0.2f), joint = C3(0.15f, 0.27f, 0.5f), boots = C3(0.16f, 0.16f, 0.18f), glove = C3(0.98f, 0.76f, 0.2f), collar = Steel, pack = C3(0.62f, 0.66f, 0.72f) },                       // 4 station engineer
+        new SpaceLook { suit = C3(0.86f, 0.93f, 1f), trim = C3(0.3f, 0.75f, 1f), joint = C3(0.66f, 0.78f, 0.92f), boots = C3(0.52f, 0.64f, 0.8f), glove = C3(0.58f, 0.74f, 0.95f), collar = C3(0.6f, 0.78f, 0.95f), pack = C3(0.8f, 0.88f, 0.98f) },     // 5 ice ranger
+        new SpaceLook { suit = C3(0.13f, 0.16f, 0.26f), trim = Cyan, joint = C3(0.08f, 0.1f, 0.16f), boots = C3(0.08f, 0.09f, 0.13f), glove = C3(0.11f, 0.13f, 0.2f), collar = C3(0.18f, 0.21f, 0.3f), pack = C3(0.16f, 0.19f, 0.28f) },                // 6 deep space
+        new SpaceLook { suit = C3(0.44f, 0.24f, 0.72f), trim = C3(1f, 0.46f, 0.86f), joint = C3(0.3f, 0.15f, 0.52f), boots = C3(0.2f, 0.11f, 0.32f), glove = C3(0.96f, 0.56f, 0.9f), collar = C3(0.86f, 0.5f, 0.95f), pack = C3(0.34f, 0.2f, 0.56f) },      // 7 nebula voyager
+        new SpaceLook { suit = C3(0.64f, 0.68f, 0.74f), trim = C3(0.92f, 0.2f, 0.2f), joint = C3(0.45f, 0.48f, 0.54f), boots = C3(0.2f, 0.2f, 0.22f), glove = C3(0.9f, 0.22f, 0.2f), collar = C3(0.9f, 0.22f, 0.2f), pack = C3(0.5f, 0.53f, 0.6f) },        // 8 jetpack pilot
+        new SpaceLook { suit = C3(0.96f, 0.76f, 0.28f), trim = C3(1f, 0.95f, 0.7f), joint = C3(0.72f, 0.52f, 0.16f), boots = C3(0.6f, 0.44f, 0.14f), glove = C3(0.98f, 0.88f, 0.55f), collar = Gold, pack = C3(0.9f, 0.9f, 0.92f) },                       // 9 solar shield
+        new SpaceLook { suit = C3(0.96f, 0.96f, 0.97f), trim = C3(0.85f, 0.14f, 0.18f), joint = C3(0.72f, 0.74f, 0.8f), boots = C3(0.86f, 0.87f, 0.9f), glove = C3(0.94f, 0.94f, 0.95f), collar = Gold, pack = C3(0.92f, 0.92f, 0.94f) },                 // 10 mission commander
+        new SpaceLook { suit = C3(0.11f, 0.11f, 0.13f), trim = Gold, joint = C3(0.22f, 0.19f, 0.13f), boots = C3(0.07f, 0.07f, 0.08f), glove = C3(0.3f, 0.26f, 0.16f), collar = Gold, pack = C3(0.14f, 0.14f, 0.16f) },                                     // 11 galaxy guardian
     };
 
-    static MilLook LookFor(int style) => Looks[Mathf.Clamp(style, 0, Looks.Length - 1)];
+    static SpaceLook LookFor(int style) => Looks[Mathf.Clamp(style, 0, Looks.Length - 1)];
 
     static float VNoise(float x, float y, int seed)
     {
@@ -540,53 +530,83 @@ public static class GunArt
         return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
     }
 
-    /// <summary>Camouflage: blotches of the palette's colours over its first one (pixel
-    /// blocks for the digital patterns).</summary>
-    static Color Camo(Vector2 q, Color[] pal, float scale, bool digital)
-    {
-        if (digital) q = new Vector2(Mathf.Floor(q.x / 0.02f), Mathf.Floor(q.y / 0.02f)) * 0.02f;
-        Color c = pal[0];
-        for (int j = 1; j < pal.Length; j++)
-        {
-            float n = VNoise(q.x * scale + j * 3.1f, q.y * scale * 1.2f - j * 1.7f, j) * 0.7f
-                    + VNoise(q.x * scale * 2.3f + 5f, q.y * scale * 2.3f, j + 11) * 0.3f;
-            if (n > (j == 1 ? 0.5f : j == 2 ? 0.57f : 0.64f)) c = pal[j];
-        }
-        return c;
-    }
-
-    static Color LookColor(MilLook L, Vector2 q) => L.pal != null ? Camo(q, L.pal, L.scale, L.digital) : L.plain;
-
-    /// <summary>Round shading of headgear: lit from the upper left, a soft highlight.</summary>
+    /// <summary>Round shading of helmet parts: lit from the upper left, a soft highlight.</summary>
     static Color Shade(Color c, Vector2 q, float r)
     {
         Vector2 d = (q - HelmC) / r;
         float k = Vector2.Dot(d, new Vector2(-0.45f, 0.89f));
-        c *= 0.8f + 0.26f * k;
-        if ((d - new Vector2(-0.38f, 0.6f)).magnitude < 0.2f) c = Color.Lerp(c, Color.white, 0.16f);
+        c *= 0.82f + 0.24f * k;
+        if ((d - new Vector2(-0.38f, 0.6f)).magnitude < 0.2f) c = Color.Lerp(c, Color.white, 0.18f);
         c.a = 1f;
         return c;
     }
 
-    /// <summary>Colour of the uniform on the alien's body (legs, torso, the icon's arms).</summary>
+    /// <summary>Colour of the spacesuit on the alien's body (legs, torso, the icon's arms).</summary>
     static Color? SuitColor(int style, Vector2 q, int view = ViewFront)
     {
         var L = LookFor(style);
-        bool back = view == ViewBack;
-        if (Boots(q)) return Mathf.Abs(q.y + 0.452f) < 0.006f ? Color.Lerp(L.boots, Color.white, 0.25f) : L.boots; // boot cuff
-        if (q.y > -0.394f && q.y < -0.367f) return !back && Mathf.Abs(q.x) < 0.024f ? L.buckle : L.belt;      // belt and buckle
-        // ammo pouches on the belt
-        if (!back && q.y >= -0.367f && q.y < -0.33f && Mathf.Abs(Mathf.Abs(q.x) - 0.078f) < 0.03f)
+        bool front = view != ViewBack;
+        float bx = q.x - (view == ViewSide ? 0.02f : 0f);
+        float ax = Mathf.Abs(q.x);
+        bool arm = ax > 0.142f && q.y > -0.385f;          // only the icon art has arms
+        if (arm && ax > 0.196f) return L.glove;
+        if (arm && Mathf.Abs(ax - 0.188f) < 0.008f) return L.joint;  // glove ring
+        // boots: chunky moon boots with a dark sole
+        if (q.y < -0.446f) return q.y < -0.466f ? C3(0.17f, 0.17f, 0.19f) : (q.y > -0.453f ? L.boots * 0.82f : L.boots);
+        // waist ring with a buckle
+        if (q.y > -0.392f && q.y < -0.377f && !arm)
+            return front && Mathf.Abs(bx) < 0.026f ? L.trim : (q.y > -0.381f ? Color.Lerp(L.joint, Color.white, 0.3f) : L.joint);
+        // knee joints
+        if (q.y > -0.43f && q.y < -0.418f) return L.joint;
+
+        Color c = L.suit * (0.95f + 0.05f * Mathf.Sin(q.x * 90f)); // soft folds
+        switch (style)
         {
-            Color pc = Color.Lerp(L.belt, L.Sleeve, 0.45f);
-            return q.y > -0.345f ? pc * 0.8f : pc;
+            case 2: // moon dust on the legs
+                if (q.y < -0.39f) c = Color.Lerp(c, C3(0.6f, 0.6f, 0.62f), Mathf.Clamp01(VNoise(q.x * 45f, q.y * 45f, 33) * 1.8f - 0.75f));
+                break;
+            case 3: // red dust
+                c = Color.Lerp(c, C3(0.6f, 0.33f, 0.22f), Mathf.Clamp01(VNoise(q.x * 40f, q.y * 40f, 31) * 1.7f - 0.8f) * (q.y < -0.39f ? 1f : 0.6f));
+                break;
+            case 5: // quilted insulation
+                if (Mathf.Repeat(q.y * 55f, 1f) < 0.18f) c *= 0.84f;
+                break;
+            case 6: // deep space: glowing seams
+                if (Mathf.Abs(ax - 0.068f) < 0.006f) return Cyan;
+                break;
+            case 7: // nebula: violet clouds and stars
+                c = Color.Lerp(L.suit, L.trim * 0.75f, VNoise(q.x * 22f, q.y * 22f, 37) * 0.55f);
+                if (Hash(Mathf.FloorToInt(q.x * 95f) + 500, Mathf.FloorToInt(q.y * 95f)) > 0.94f) return Color.white;
+                break;
+            case 8: // jetpack pilot: racing stripes down the legs and arms
+                if ((q.y < -0.39f && Mathf.Abs(ax - 0.112f) < 0.009f) || (arm && Mathf.Abs(ax - 0.17f) < 0.008f)) return L.trim;
+                break;
+            case 9: // gold foil crinkle
+                c *= 0.8f + 0.36f * VNoise(q.x * 75f, q.y * 75f, 35);
+                break;
+            case 10: // commander stripes on the legs and arms
+                if ((q.y < -0.39f && Mathf.Abs(ax - 0.108f) < 0.01f) || (arm && Mathf.Abs(ax - 0.168f) < 0.01f)) return L.trim;
+                break;
+            case 11: // gold seams
+                if (Mathf.Abs(ax - 0.068f) < 0.005f) return Gold;
+                break;
         }
-        if (style == 10 && (Mathf.Abs(q.y + 0.425f) < 0.006f || Mathf.Abs(q.x) < 0.006f && q.y > -0.36f)) return Cyan;  // armour seams
-        if (style == 11 && Legs(q) && Mathf.Abs(Mathf.Abs(q.x) - 0.118f) < 0.009f) return C3(0.72f, 0.12f, 0.16f);      // general's trouser stripe
-        if (style == 7 && Legs(q) && Mathf.Abs(Mathf.Abs(q.x) - 0.075f) < 0.028f && q.y > -0.44f) return L.plain * 0.85f; // flight suit leg pockets
-        if (Legs(q) && Mathf.Abs(q.y + 0.415f) < 0.016f && Mathf.Abs(Mathf.Abs(q.x) - 0.075f) < 0.04f && (style == 3 || style == 4 || style == 10))
-            return style == 10 ? L.plain * 1.25f : C3(0.12f, 0.12f, 0.13f);                                           // knee pads
-        return LookColor(L, q);
+        if (front && !arm)
+        {
+            // chest control unit with status lights
+            if (Mathf.Abs(bx) < 0.046f && q.y > -0.373f && q.y < -0.342f)
+            {
+                if (q.y > -0.365f && q.y < -0.351f)
+                    for (int k = -1; k <= 1; k++)
+                        if (Mathf.Abs(bx - k * 0.026f) < 0.008f) return k < 0 ? C3(1f, 0.3f, 0.28f) : k == 0 ? C3(0.4f, 1f, 0.5f) : L.trim;
+                return Mathf.Abs(q.y + 0.345f) < 0.004f ? C3(0.42f, 0.45f, 0.52f) : DarkMetal;
+            }
+            // mission patch
+            float pr = new Vector2(bx + 0.088f, q.y + 0.356f).magnitude;
+            if (pr < 0.02f) return pr > 0.014f ? Color.white : (Mathf.Abs(bx + 0.088f) < 0.004f || q.y + 0.356f > 0.004f ? L.trim : L.trim * 0.6f);
+        }
+        c.a = 1f;
+        return c;
     }
 
     static float Ell(Vector2 q, Vector2 c, float rx, float ry, float rotDeg = 0f)
@@ -600,66 +620,66 @@ public static class GunArt
         return new Vector2(d.x / rx, d.y / ry).magnitude;
     }
 
-    /// <summary>Goggles resting on the headgear: two lenses on a strap.</summary>
-    static Color? Goggles(Vector2 q, float y, float fs, Color lens, bool back, float halfW)
-    {
-        Vector2 d = q - HelmC;
-        if (!back)
-            for (int s = -1; s <= 1; s += 2)
-            {
-                Vector2 lc = new Vector2(s * 0.088f + fs, y);
-                float r = (d - lc).magnitude;
-                if (r < 0.062f)
-                {
-                    if (r > 0.046f) return C3(0.2f, 0.2f, 0.22f);
-                    if ((d - lc - new Vector2(-0.018f, 0.018f)).magnitude < 0.013f) return Color.white;
-                    return Color.Lerp(lens, Color.Lerp(lens, Color.black, 0.4f), Mathf.Clamp01((lc.y - d.y) / 0.09f + 0.5f));
-                }
-            }
-        if (Mathf.Abs(d.y - y) < 0.017f && Mathf.Abs(d.x) < halfW) return C3(0.18f, 0.18f, 0.2f); // strap
-        return null;
-    }
-
-    /// <summary>The standard combat helmet: a camouflaged (or plain) dome over the glass, a
-    /// flared rim and a band around it.</summary>
-    static Color? CombatHelmet(Vector2 q, Color[] pal, float scale, bool digital, Color plain, Color band)
+    /// <summary>The metal neck ring the helmet locks onto, with two latches.</summary>
+    static Color? Collar(Vector2 q, Color col)
     {
         Vector2 d = q - HelmC;
         float m = d.magnitude;
-        if (d.y > 0.004f && d.y < 0.046f && m < 0.356f) return Shade(Color.Lerp(pal != null ? pal[0] : plain, Color.black, 0.22f), q, 0.35f); // rim
-        if (d.y >= 0.046f && m < 0.338f)
-        {
-            if (Mathf.Abs(d.y - 0.15f) < 0.021f) return Shade(band, q, 0.34f);
-            return Shade(pal != null ? Camo(q * 1.15f, pal, scale, digital) : plain, q, 0.34f);
-        }
+        if (m < 0.274f || m > 0.31f || d.y > -0.12f) return null;
+        float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+        if (ang > -32f || ang < -148f) return null;
+        float t = (m - 0.274f) / 0.036f;
+        Color c = col * (0.74f + 0.34f * Mathf.Sin(t * Mathf.PI));
+        if (Mathf.Abs(t - 0.34f) < 0.09f) c = Color.Lerp(c, Color.white, 0.45f);
+        if ((Mathf.Abs(ang + 64f) < 4.5f || Mathf.Abs(ang + 116f) < 4.5f) && t > 0.12f && t < 0.88f) c = col * 0.5f;
+        c.a = 1f;
+        return c;
+    }
+
+    /// <summary>A hard shell over the top of the glass dome; its lower edge is the visor seal.</summary>
+    static Color? Shell(Vector2 q, float edgeY, Color col)
+    {
+        Vector2 d = q - HelmC;
+        if (d.magnitude > 0.318f || d.y < edgeY) return null;
+        if (d.y < edgeY + 0.016f) return Shade(col * 0.6f, q, 0.32f);
+        return Shade(col, q, 0.32f);
+    }
+
+    /// <summary>A visor pulled down over the top of the glass, a curved lower edge and a glare.</summary>
+    static Color? Visor(Vector2 q, float fs, float bottomY, Color tint)
+    {
+        Vector2 d = q - HelmC;
+        if (d.magnitude > 0.244f) return null;
+        float vx = d.x - fs;
+        float edge = bottomY - 0.035f * (1f - Mathf.Clamp01(vx * vx / 0.0576f));
+        if (d.y < edge) return null;
+        float k = Mathf.Clamp01((d.y - edge) / 0.24f);
+        Color c = Color.Lerp(tint, tint * 0.5f, k);
+        if (Mathf.Abs(d.y - edge - 0.05f) < 0.012f) c = Color.Lerp(c, Color.white, 0.25f);   // horizon reflection
+        if (Mathf.Abs(vx + 0.07f + (d.y - 0.1f) * 0.9f) < 0.02f) c = Color.Lerp(c, Color.white, 0.6f); // glare
+        c.a = 1f;
+        return c;
+    }
+
+    /// <summary>A round lamp: a housing with a bright lens (only the housing from behind).</summary>
+    static Color? Lamp(Vector2 q, Vector2 at, float r, Color housing, bool lensOn)
+    {
+        Vector2 e = q - HelmC - at;
+        float k = e.magnitude;
+        if (k > r) return null;
+        if (lensOn && k < r * 0.62f) return (e - new Vector2(-r * 0.2f, r * 0.2f)).magnitude < r * 0.2f ? Color.white : Lens;
+        return Shade(housing, q, 0.36f);
+    }
+
+    static Color? Antenna(Vector2 q, Vector2 a, Vector2 b, Color tip)
+    {
+        Vector2 d = q - HelmC;
+        if ((d - b).magnitude < 0.022f) return tip;
+        if (Seg(d, a, b) < 0.009f) return C3(0.32f, 0.34f, 0.38f);
         return null;
     }
 
-    // the sniper's ghillie hood: burlap strands around the head (precomputed)
-    static Vector2[] ghA, ghB; static float[] ghAng; static Color[] ghCol;
-
-    static void GhillieInit()
-    {
-        if (ghA != null) return;
-        const int N = 110;
-        ghA = new Vector2[N]; ghB = new Vector2[N]; ghAng = new float[N]; ghCol = new Color[N];
-        for (int i = 0; i < N; i++)
-        {
-            float h1 = Hash(i, 17), h2 = Hash(i, 29), h3 = Hash(i, 41);
-            float ang = Mathf.Lerp(-30f, 210f, (i + h1 * 0.8f) / N) * Mathf.Deg2Rad;
-            Vector2 dir = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
-            float r0 = 0.26f + h2 * 0.04f, len = 0.08f + h3 * 0.09f;
-            // strands at the sides hang down a little
-            Vector2 tipDir = (dir + (dir.y < 0.3f ? Vector2.down * 0.6f : Vector2.zero)).normalized;
-            ghA[i] = HelmC + dir * r0;
-            ghB[i] = HelmC + dir * r0 + tipDir * len + new Vector2(-dir.y, dir.x) * (h1 - 0.5f) * 0.05f;
-            ghAng[i] = ang;
-            ghCol[i] = PalGhillie[Mathf.FloorToInt(h2 * 3.99f)] * (0.85f + h3 * 0.3f);
-            ghCol[i].a = 1f;
-        }
-    }
-
-    /// <summary>The headgear and badges of an outfit, over the alien (outlined).</summary>
+    /// <summary>The helmet hardware of an outfit, over the alien (outlined).</summary>
     static Color? FrontAcc(int style, Vector2 q, int view = ViewFront)
     {
         bool back = view == ViewBack;
@@ -667,193 +687,215 @@ public static class GunArt
         Vector2 d = q - HelmC;
         float m = d.magnitude;
         var L = LookFor(style);
+        // the neck ring (from behind only beside the pack, which is nearer)
+        var col = back && Mathf.Abs(q.x) < 0.19f ? null : Collar(q, L.collar);
+        if (col.HasValue) return col;
         switch (style)
         {
-            case 0: // infantry: woodland combat helmet
-                return CombatHelmet(q, PalWood, 30f, false, default, C3(0.13f, 0.14f, 0.1f));
-            case 1: // desert: tan helmet with amber goggles on the band
-            {
-                var g = Goggles(q, 0.15f, fs, C3(1f, 0.62f, 0.16f), back, 0.33f);
-                if (g.HasValue && m < 0.345f) return g;
-                return CombatHelmet(q, null, 0f, false, C3(0.79f, 0.69f, 0.49f), C3(0.55f, 0.44f, 0.28f));
-            }
-            case 2: // arctic: white helmet and a knitted scarf around the collar
-            {
-                float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
-                if (m > 0.25f && m < 0.35f && ang < -18f && ang > -162f)
-                {
-                    float stripe = Mathf.Repeat(ang / 9f, 1f);
-                    return Shade(stripe < 0.18f ? C3(0.6f, 0.64f, 0.7f) : (Mathf.Abs(ang + 90f) < 30f && m > 0.31f ? C3(0.78f, 0.24f, 0.24f) : C3(0.88f, 0.9f, 0.93f)), q, 0.4f);
-                }
-                if (!back && Mathf.Abs(q.x - 0.22f) < 0.045f && q.y < -0.3f && q.y > -0.46f + Mathf.Abs(q.x - 0.22f) * 0.6f)
-                    return Mathf.Repeat(q.y * 30f, 1f) < 0.2f ? C3(0.6f, 0.64f, 0.7f) : C3(0.86f, 0.88f, 0.92f); // scarf tail
-                return CombatHelmet(q, PalSnow, 26f, false, default, C3(0.62f, 0.66f, 0.72f));
-            }
-            case 3: // urban: black helmet with night vision flipped up and side rails
-            {
-                if (!back)
-                {
-                    Vector2 n = d - new Vector2(fs, 0f);
-                    if (Mathf.Abs(n.x) < 0.052f && n.y > 0.245f && n.y < 0.3f) return C3(0.36f, 0.37f, 0.41f);     // mount
-                    for (int s = -1; s <= 1; s += 2)
-                        if (Mathf.Abs(n.x - s * 0.048f) < 0.036f && n.y >= 0.29f && n.y < 0.385f)
-                            return n.y > 0.355f ? ((n - new Vector2(s * 0.048f, 0.368f)).magnitude < 0.02f ? C3(0.4f, 1f, 0.5f) : C3(0.1f, 0.11f, 0.12f)) : C3(0.16f, 0.17f, 0.19f); // tubes
-                }
-                else if (Mathf.Abs(d.x) < 0.07f && d.y > 0.16f && d.y < 0.25f) return C3(0.25f, 0.27f, 0.22f); // battery pack
-                if (Mathf.Abs(Mathf.Abs(d.x) - 0.29f) < 0.035f && d.y > 0.07f && d.y < 0.12f && m < 0.345f) return C3(0.36f, 0.37f, 0.41f); // rails
-                return CombatHelmet(q, null, 0f, false, C3(0.2f, 0.21f, 0.23f), C3(0.12f, 0.12f, 0.13f));
-            }
-            case 4: // special forces: maroon beret with a badge
-            {
-                if (d.y > 0.1f && d.y < 0.165f && m < 0.33f) return Shade(C3(0.2f, 0.12f, 0.09f), q, 0.33f);    // leather band
-                if (!back && (d - new Vector2(-0.135f + fs, 0.22f)).magnitude < 0.045f)
-                {
-                    Vector2 b = d - new Vector2(-0.135f + fs, 0.22f);
-                    if (b.magnitude < 0.03f) return Mathf.Abs(b.x) < 0.008f && b.y < 0.025f ? C3(0.55f, 0.1f, 0.12f) : Gold; // dagger on a gold badge
-                    return C3(0.75f, 0.75f, 0.78f);
-                }
-                if (d.y >= 0.14f && (Ell(d, new Vector2(0.05f, 0.215f), 0.33f, 0.125f, -6f) < 1f || Ell(d, new Vector2(0.24f, 0.17f), 0.12f, 0.08f) < 1f))
-                    return Shade(C3(0.52f, 0.09f, 0.15f), q, 0.36f);
-                return null;
-            }
-            case 5: // sniper: ghillie hood of burlap strands
-            {
-                GhillieInit();
-                if (m > 0.2f && m < 0.46f)
-                {
-                    // the strands are sorted by angle (-30..210 degrees): only test the nearby ones
-                    float deg = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
-                    if (deg < -90f) deg += 360f;
-                    int N = ghA.Length, ci = Mathf.RoundToInt((deg + 30f) / 240f * N);
-                    for (int i = Mathf.Min(N - 1, ci + 16); i >= Mathf.Max(0, ci - 16); i--)
-                        if (Seg(q, ghA[i], ghB[i]) < 0.012f) return ghCol[i];
-                }
-                if (d.y > 0.02f && m < 0.315f) return Shade(Camo(q, PalGhillie, 40f, false), q, 0.32f);
-                return null;
-            }
-            case 6: // tank commander: padded leather helmet with ear pieces and goggles
-            {
-                var g = Goggles(q, 0.2f, fs, C3(0.45f, 0.6f, 0.66f), back, 0.3f);
-                if (g.HasValue && m < 0.34f) return g;
-                for (int s = -1; s <= 1; s += 2)
-                {
-                    float r = (d - new Vector2(s * 0.322f, -0.01f)).magnitude;
-                    if (r < 0.072f) return r < 0.04f ? C3(0.25f, 0.23f, 0.21f) : Shade(C3(0.16f, 0.15f, 0.14f), q, 0.38f);
-                }
-                if (d.y > 0.0f && m < 0.338f)
-                {
-                    float roll = Mathf.Repeat((d.x + 0.06f) / 0.12f, 1f);
-                    if (roll < 0.08f && d.y > 0.06f) return C3(0.13f, 0.11f, 0.09f);                              // seams between the pads
-                    Color lc = C3(0.27f, 0.22f, 0.17f) * (0.85f + 0.3f * Mathf.Sin(roll * Mathf.PI));
-                    return Shade(lc, q, 0.34f);
-                }
-                return null;
-            }
-            case 7: // fighter pilot: flight helmet with the visor up and a squadron stripe
-            {
-                if (!back && d.y > 0.05f && d.y < 0.165f && m < 0.352f && Mathf.Abs(d.x - fs) < 0.29f)
-                {
-                    float vy = (d.y - 0.05f) / 0.115f;
-                    Color v = Color.Lerp(C3(0.12f, 0.13f, 0.18f), C3(0.45f, 0.38f, 0.22f), vy * 0.6f);
-                    if (Mathf.Abs(d.x - fs + 0.12f - (d.y - 0.05f) * 1.2f) < 0.022f) v = Color.Lerp(v, Color.white, 0.55f); // glare
-                    return v;
-                }
-                for (int s = -1; s <= 1; s += 2)
-                    if ((d - new Vector2(s * 0.33f, 0.0f)).magnitude < 0.055f) return Shade(C3(0.75f, 0.77f, 0.8f), q, 0.38f);
-                if (d.y > -0.01f && m < 0.345f)
-                {
-                    if (Mathf.Abs(d.x) < 0.032f && d.y > 0.1f) return Shade(C3(0.88f, 0.32f, 0.14f), q, 0.34f);    // stripe
-                    return Shade(C3(0.9f, 0.91f, 0.93f), q, 0.34f);
-                }
-                return null;
-            }
-            case 8: // navy: boonie hat in blue digital camo with a chin cord
-            {
-                if (Ell(d, new Vector2(0f, 0.15f), 0.37f, 0.055f) < 1f) return Shade(Camo(q, PalNavy, 30f, true) * 0.92f, q, 0.4f);  // brim
-                if (d.y > 0.15f && d.y < 0.19f && Mathf.Abs(d.x) < 0.205f) return C3(0.1f, 0.12f, 0.2f);                         // band
-                if (d.y >= 0.15f && Ell(d, new Vector2(0f, 0.2f), 0.215f, 0.15f) < 1f) return Shade(Camo(q, PalNavy, 30f, true), q, 0.36f);
-                return null;
-            }
-            case 9: // radio operator: helmet with a headset and a boom mic
-            {
-                if ((d - new Vector2(-0.33f, -0.01f)).magnitude < 0.068f)
-                    return (d - new Vector2(-0.33f, -0.01f)).magnitude < 0.035f ? C3(0.32f, 0.34f, 0.3f) : C3(0.17f, 0.18f, 0.17f); // ear cup
-                if (!back && Seg(d, new Vector2(-0.32f, -0.07f), new Vector2(-0.235f + fs, -0.17f)) < 0.013f) return C3(0.17f, 0.18f, 0.17f); // boom
-                if (!back && (d - new Vector2(-0.228f + fs, -0.175f)).magnitude < 0.026f) return C3(0.1f, 0.1f, 0.1f);                     // mic
-                return CombatHelmet(q, PalMulti, 28f, false, default, C3(0.2f, 0.2f, 0.16f));
-            }
-            case 10: // space marine: armoured helmet with a glowing visor slit and pauldrons
+            case 0: // explorer: lamp pods on both sides and an antenna
             {
                 for (int s = -1; s <= 1; s += 2)
                 {
-                    // domed shoulder plates with a seam and a glowing trim along the bottom
+                    Vector2 e = d - new Vector2(s * 0.292f, 0.05f);
+                    if (Mathf.Abs(e.x) < 0.034f && Mathf.Abs(e.y) < 0.058f)
+                        return !back && Mathf.Abs(e.x) < 0.02f && e.y > -0.008f && e.y < 0.036f ? Lens : Shade(L.pack, q, 0.36f);
+                }
+                return Antenna(q, new Vector2(0.18f, 0.2f), new Vector2(0.26f, 0.39f), C3(1f, 0.3f, 0.3f));
+            }
+            case 1: // launch crew: white pressure helmet shell with a blue stripe
+            {
+                if (Shell(q, 0.11f, C3(0.94f, 0.95f, 0.97f)) is Color sh)
+                    return Mathf.Abs(d.x - fs) < 0.026f && d.y > 0.15f ? Shade(L.trim, q, 0.32f) : sh;
+                return null;
+            }
+            case 2: // moonwalker: white shell, gold visor down, a lamp on the shell
+            {
+                var lamp = Lamp(q, new Vector2(-0.2f, 0.25f), 0.045f, DarkMetal, !back);
+                if (lamp.HasValue) return lamp;
+                var sh = Shell(q, 0.15f, C3(0.95f, 0.95f, 0.93f));
+                if (sh.HasValue) return sh;
+                return back ? null : Visor(q, fs, 0.0f, C3(0.98f, 0.74f, 0.26f));
+            }
+            case 3: // mars colonist: rugged frame and twin headlamps
+            {
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    var lamp = Lamp(q, new Vector2(s * 0.175f, 0.235f), 0.05f, C3(0.3f, 0.29f, 0.29f), !back);
+                    if (lamp.HasValue) return lamp;
+                }
+                if (m > 0.238f && m < 0.3f && d.y > -0.05f) return Shade(C3(0.42f, 0.38f, 0.36f), q, 0.32f);
+                return null;
+            }
+            case 4: // station engineer: headlamp on a strap and a comms ear cup
+            {
+                Vector2 h = d - new Vector2(fs * 0.5f, 0.296f);
+                if (Mathf.Abs(h.x) < 0.06f && Mathf.Abs(h.y) < 0.034f)
+                    return !back && Mathf.Abs(h.x) < 0.036f && Mathf.Abs(h.y) < 0.018f ? Lens : Shade(C3(0.28f, 0.3f, 0.34f), q, 0.34f);
+                float er = (d - new Vector2(-0.3f, 0.0f)).magnitude;
+                if (er < 0.06f) return er < 0.032f ? L.trim : Shade(C3(0.3f, 0.32f, 0.36f), q, 0.36f);
+                return Antenna(q, new Vector2(-0.33f, 0.04f), new Vector2(-0.37f, 0.2f), L.trim);
+            }
+            case 5: // ice ranger: a puffy quilted thermal hood
+            {
+                if (m > 0.262f && m < 0.36f)
+                {
+                    float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+                    if (ang < -145f) ang += 360f;
+                    if (ang > -35f)
+                    {
+                        float sg = Mathf.Repeat((ang + 35f) / 21f, 1f), puff = Mathf.Sin(sg * Mathf.PI);
+                        if (m < 0.318f + 0.03f * puff)
+                        {
+                            if (sg < 0.07f || sg > 0.93f) return C3(0.62f, 0.78f, 0.95f);
+                            return Shade(C3(0.9f, 0.95f, 1f) * (0.8f + 0.24f * puff), q, 0.4f);
+                        }
+                    }
+                }
+                return null;
+            }
+            case 6: // deep space: dark armoured shell with a glowing strip and a sensor
+            {
+                if (Shell(q, 0.07f, L.pack * 1.2f) is Color sh)
+                {
+                    if (d.y < 0.095f && d.y > 0.083f) return Cyan;
+                    if (Mathf.Abs(d.x - fs) < 0.02f && d.y > 0.24f) return Cyan;
+                    return sh;
+                }
+                return null;
+            }
+            case 7: // nebula voyager: a tilted planet ring around the helmet
+            {
+                float a = -14f * Mathf.Deg2Rad, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
+                Vector2 e = new Vector2(d.x * cs + d.y * sn, -d.x * sn + d.y * cs);
+                float k = new Vector2(e.x / 0.44f, e.y / 0.115f).magnitude;
+                if (k > 0.8f && k < 1f)
+                {
+                    bool behind = (back ? e.y < 0f : e.y > 0f) && m < 0.3f;
+                    if (!behind)
+                    {
+                        Color rc = Color.Lerp(L.trim, C3(0.6f, 0.4f, 1f), (k - 0.8f) / 0.2f);
+                        if (Mathf.Abs(k - 0.9f) < 0.012f) rc = Color.Lerp(rc, Color.white, 0.5f);
+                        if (Hash(Mathf.FloorToInt(q.x * 120f) + 900, Mathf.FloorToInt(q.y * 120f)) > 0.9f) rc = Color.white;
+                        return rc;
+                    }
+                }
+                return null;
+            }
+            case 8: // jetpack pilot: shell with twin racing stripes
+            {
+                if (Shell(q, 0.11f, C3(0.94f, 0.95f, 0.97f)) is Color sh)
+                    return Mathf.Abs(Mathf.Abs(d.x - fs) - 0.045f) < 0.017f && d.y > 0.14f ? Shade(L.trim, q, 0.32f) : sh;
+                return null;
+            }
+            case 9: // solar shield: gold sun visor under a thin shell
+            {
+                var sh = Shell(q, 0.2f, C3(0.94f, 0.94f, 0.95f));
+                if (sh.HasValue) return sh;
+                return back ? null : Visor(q, fs, 0.02f, C3(1f, 0.8f, 0.3f));
+            }
+            case 10: // mission commander: shell with a gold visor sliver, star and two antennas
+            {
+                var an = Antenna(q, new Vector2(-0.2f, 0.2f), new Vector2(-0.27f, 0.39f), Gold) ?? Antenna(q, new Vector2(0.2f, 0.2f), new Vector2(0.27f, 0.39f), C3(1f, 0.3f, 0.3f));
+                if (an.HasValue) return an;
+                if (Shell(q, 0.1f, C3(0.95f, 0.95f, 0.96f)) is Color sh)
+                {
+                    if (d.y < 0.14f && d.y > 0.116f) return Gold;
+                    if (!back)
+                    {
+                        Vector2 b = d - new Vector2(fs, 0.215f);
+                        float ang = Mathf.Atan2(b.y, b.x) - Mathf.PI / 2f;
+                        if (b.magnitude < 0.022f + 0.024f * Mathf.Pow(Mathf.Abs(Mathf.Cos(ang * 2.5f)), 3f)) return Gold;
+                    }
+                    if (Mathf.Abs(d.y - 0.15f) < 0.008f) return L.trim;
+                    return sh;
+                }
+                return null;
+            }
+            case 11: // galaxy guardian: black armour, gold trim and crest, glowing visor rim, gold shoulder plates
+            {
+                for (int s = -1; s <= 1; s += 2)
+                {
                     Vector2 e = d - new Vector2(s * 0.262f, -0.25f);
                     float a = s * -16f * Mathf.Deg2Rad, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
                     e = new Vector2(e.x * cs + e.y * sn, -e.x * sn + e.y * cs);
-                    if (new Vector2(e.x / 0.135f, e.y / 0.1f).magnitude < 1f && e.y > -0.04f)
-                    {
-                        if (e.y < -0.02f) return Cyan;
-                        if (Mathf.Abs(e.y - 0.032f) < 0.006f) return L.plain * 0.65f;
-                        return Shade(L.plain * (s < 0 ? 1.2f : 1.02f), q, 0.5f);
-                    }
+                    if (new Vector2(e.x / 0.13f, e.y / 0.095f).magnitude < 1f && e.y > -0.035f)
+                        return e.y < -0.016f ? C3(0.75f, 0.45f, 1f) : Shade(e.y > 0.03f ? Gold : C3(0.16f, 0.15f, 0.14f), q, 0.5f);
                 }
-                if (Seg(d, new Vector2(0.27f, 0.17f), new Vector2(0.34f, 0.42f)) < 0.011f) return C3(0.2f, 0.22f, 0.25f);  // antenna
-                if ((d - new Vector2(0.342f, 0.43f)).magnitude < 0.022f) return C3(1f, 0.3f, 0.3f);
-                if (d.y > 0.0f && m < 0.348f)
+                if (Mathf.Abs(d.x) < 0.03f - (d.y - 0.28f) * 0.08f && d.y > 0.24f && d.y < 0.38f) return Shade(Gold, q, 0.36f); // crest
+                if (Shell(q, 0.06f, C3(0.12f, 0.12f, 0.14f)) is Color sh)
                 {
-                    if (!back && d.y < 0.052f && d.y > 0.026f) return Cyan;                                              // visor slit
-                    if (Mathf.Abs(d.x) < 0.038f && d.y > 0.12f) return Shade(L.plain * 1.35f, q, 0.34f);                 // crest
-                    if (Mathf.Abs(d.y - 0.11f) < 0.006f) return L.plain * 0.7f;
-                    return Shade(L.plain * 1.1f, q, 0.34f);
+                    if (d.y < 0.088f) return C3(0.75f, 0.45f, 1f);
+                    if (d.y < 0.1f || d.magnitude > 0.3f) return Gold;
+                    return sh;
                 }
-                return null;
-            }
-            case 11: // general: peaked cap with a gold badge, epaulettes on the shoulders
-            {
-                for (int s = -1; s <= 1; s += 2)
-                {
-                    Vector2 e = d - new Vector2(s * 0.27f, -0.235f);
-                    float a = s * -18f * Mathf.Deg2Rad, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
-                    Vector2 r = new Vector2(e.x * cs + e.y * sn, -e.x * sn + e.y * cs);
-                    if (Mathf.Abs(r.x) < 0.075f && Mathf.Abs(r.y) < 0.03f) return Mathf.Abs(r.y) < 0.007f ? C3(0.75f, 0.12f, 0.16f) : Gold;
-                    if (Mathf.Abs(r.x) < 0.072f && r.y <= -0.03f && r.y > -0.068f && Mathf.Repeat(r.x / 0.018f, 1f) < 0.55f) return Brass; // fringe
-                }
-                if (!back && Ell(d, new Vector2(fs * 0.5f, 0.17f), 0.235f, 0.05f) < 1f && d.y < 0.175f)
-                    return (d - new Vector2(-0.08f + fs * 0.5f, 0.15f)).magnitude < 0.05f ? C3(0.32f, 0.32f, 0.36f) : C3(0.08f, 0.08f, 0.09f); // visor
-                if (!back)
-                {
-                    Vector2 b = d - new Vector2(fs, 0.285f);
-                    if (b.magnitude < 0.05f)
-                    {
-                        float ang = Mathf.Atan2(b.y, b.x) - Mathf.PI / 2f;
-                        float star = 0.022f + 0.022f * Mathf.Pow(Mathf.Abs(Mathf.Cos(ang * 2.5f)), 3f);
-                        if (b.magnitude < star) return Gold;
-                    }
-                    if (Ell(b, new Vector2(-0.05f, 0.0f), 0.035f, 0.016f, -20f) < 1f || Ell(b, new Vector2(0.05f, 0.0f), 0.035f, 0.016f, 20f) < 1f) return Brass; // wings
-                }
-                if (d.y > 0.175f && d.y < 0.228f && Mathf.Abs(d.x) < 0.25f) return Mathf.Abs(d.y - 0.222f) < 0.006f ? Gold : C3(0.13f, 0.14f, 0.1f); // band, cord
-                float wTop = Mathf.Lerp(0.25f, 0.33f, Mathf.InverseLerp(0.228f, 0.33f, d.y));
-                if (d.y >= 0.228f && Mathf.Abs(d.x) < wTop && Ell(d, new Vector2(0f, 0.3f), wTop + 0.001f, 0.075f) < 1f || (d.y >= 0.228f && d.y < 0.3f && Mathf.Abs(d.x) < wTop))
-                    return Shade(L.plain * 1.05f, q, 0.4f);
                 return null;
             }
         }
         return null;
     }
 
-    /// <summary>Outfit parts behind the alien (radio pack and antenna).</summary>
-    static Color? BackAcc(int style, Vector2 q)
+    /// <summary>What the pilot carries on its back: a life-support pack, a jetpack or solar
+    /// wings. Behind the alien, but over it when seen from behind.</summary>
+    static Color? BackAcc(int style, Vector2 q, int view = ViewFront)
     {
+        var L = LookFor(style);
+        bool back = view == ViewBack;
+        float ax = Mathf.Abs(q.x);
+        if (style == 8)
+        {
+            // twin thrusters with nozzles and flames
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float cx = s * 0.17f, lx = (q.x - cx) / 0.062f;
+                if (Mathf.Abs(lx) < 1f && q.y < -0.21f + 0.03f * Mathf.Sqrt(1f - lx * lx) && q.y > -0.4f)
+                {
+                    Color b = Mathf.Abs(q.y + 0.26f) < 0.012f || Mathf.Abs(q.y + 0.35f) < 0.012f ? L.trim : L.pack;
+                    return b * (0.75f + 0.35f * Mathf.Cos(lx * 1.3f) - 0.12f * lx);
+                }
+                if (Mathf.Abs(q.x - cx) < 0.045f && q.y <= -0.4f && q.y > -0.44f) return DarkMetal * (1.2f - 0.4f * Mathf.Abs(q.x - cx) / 0.045f);
+                float fy = (q.y + 0.44f) / -0.06f; // 0 at the nozzle .. 1 at the tip
+                if (fy > 0f && fy < 1f && Mathf.Abs(q.x - cx) < 0.036f * (1f - fy * fy))
+                    return Color.Lerp(C3(1f, 0.95f, 0.6f), C3(1f, 0.45f, 0.1f), fy + Mathf.Abs(q.x - cx) / 0.036f * 0.5f);
+            }
+            if (ax < 0.11f && q.y < -0.25f && q.y > -0.39f) return L.pack * 0.85f;
+            return null;
+        }
         if (style == 9)
         {
-            if (Seg(q, new Vector2(0.17f, -0.22f), new Vector2(0.37f, 0.47f)) < 0.01f) return C3(0.12f, 0.12f, 0.12f);
-            if ((q - new Vector2(0.372f, 0.475f)).magnitude < 0.02f) return C3(0.2f, 0.2f, 0.2f);
-            if (Mathf.Abs(q.x) < 0.2f && q.y < -0.2f && q.y > -0.4f) return Mathf.Abs(q.y + 0.3f) < 0.008f ? C3(0.2f, 0.2f, 0.16f) : Shade(C3(0.4f, 0.42f, 0.3f), q, 0.5f);
+            // solar wings on struts
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float x = q.x * s;
+                if (x > 0.2f && x < 0.45f && q.y > -0.34f && q.y < -0.16f)
+                {
+                    if (x < 0.212f || x > 0.438f || q.y < -0.328f || q.y > -0.172f) return Gold;
+                    float gx = Mathf.Repeat((x - 0.212f) / 0.0565f, 1f), gy = Mathf.Repeat((q.y + 0.328f) / 0.052f, 1f);
+                    if (gx < 0.08f || gy < 0.1f) return C3(0.55f, 0.7f, 0.95f);
+                    Color cell = Color.Lerp(C3(0.1f, 0.2f, 0.5f), C3(0.2f, 0.35f, 0.75f), (q.y + 0.34f) / 0.18f);
+                    if (Mathf.Abs((x - 0.3f) + (q.y + 0.25f) * 1.2f) < 0.018f) cell = Color.Lerp(cell, Color.white, 0.35f);
+                    return cell;
+                }
+                if (x >= 0.15f && x <= 0.2f && Mathf.Abs(q.y + 0.3f) < 0.012f) return C3(0.45f, 0.47f, 0.52f);
+            }
+        }
+        // life-support pack: a rounded box with vents and status lights (seen from behind)
+        Vector2 p = new Vector2(Mathf.Max(0f, ax - 0.125f), Mathf.Max(0f, Mathf.Max(-0.385f - q.y, q.y + 0.285f)));
+        if (p.magnitude < 0.04f)
+        {
+            Color c = L.pack * (0.85f + 0.25f * (q.y + 0.425f) / 0.18f - 0.15f * ax / 0.165f);
+            if (back)
+            {
+                if (q.y > -0.3f && q.y < -0.274f && Mathf.Abs(ax - 0.05f) < 0.016f) return q.x < 0f ? C3(0.4f, 1f, 0.5f) : L.trim; // lights
+                if (q.y < -0.33f && q.y > -0.4f && ax < 0.1f && Mathf.Repeat(q.y / 0.018f, 1f) < 0.35f) return c * 0.6f;       // vents
+                if (Mathf.Abs(ax - 0.14f) < 0.006f) return c * 0.7f;                                                             // panel seams
+            }
+            c.a = 1f;
+            return c;
         }
         return null;
     }
 
-    static float OutlineFor(int style) => style == 5 ? 2f : 4.5f;
+    static float OutlineFor(int style) => 4.5f;
 
     static float Seg(Vector2 p, Vector2 a, Vector2 b)
     {
@@ -942,8 +984,8 @@ public static class GunArt
             px[k] = c;
         }
         {
-            // radio pack and antenna: behind the alien, but over its back when seen from behind
-            var back = OutlinedLayer(q => BackAcc(style, q), 4.5f);
+            // life-support pack, jetpack or solar wings: behind the alien, over its back when seen from behind
+            var back = OutlinedLayer(q => BackAcc(style, q, view), 4.5f);
             if (back != null) for (int k = 0; k < px.Length; k++) px[k] = view == ViewBack ? Over(back[k], px[k]) : Over(px[k], back[k]);
             var front = OutlinedLayer(q => FrontAcc(style, q, view), OutlineFor(style));
             if (front != null) for (int k = 0; k < px.Length; k++) px[k] = Over(front[k], px[k]);
