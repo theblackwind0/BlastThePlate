@@ -40,6 +40,34 @@ public static class ArtTest
         if (Application.isBatchMode) EditorApplication.Exit(0);
     }
 
+    /// <summary>Every gun skin: its market icon over the full texture that wraps the gun in game
+    /// (-executeMethod ArtTest.Skins -artOut &lt;png&gt;).</summary>
+    public static void Skins()
+    {
+        string outPath = "Skins.png";
+        var args = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-artOut") outPath = args[i + 1];
+        const int S = 200;
+        int n = Cosmetics.Skins.Length, cols = 8, rows = (n + cols - 1) / cols;
+        var sheet = new Texture2D(S * cols, S * 3 * rows, TextureFormat.RGBA32, false);
+        var px = new Color[sheet.width * sheet.height];
+        for (int i = 0; i < px.Length; i++) px[i] = new Color(0.16f, 0.17f, 0.26f);
+        sheet.SetPixels(px);
+        for (int i = 0; i < n; i++)
+        {
+            int cx = (i % cols) * S, cy = (rows - 1 - i / cols) * S * 3;
+            Blit(sheet, GunArt.SkinIcon(i).texture, cx + 6, cy + 2 * S + 6, S - 12);
+            var t = GunArt.SkinFullTexture(i);
+            for (int y = 0; y < 2 * S - 20; y++)
+            for (int x = 0; x < S - 100; x++)
+                sheet.SetPixel(cx + 50 + x, cy + 10 + y, t.GetPixelBilinear((x + 0.5f) / (S - 100), (y + 0.5f) / (2 * S - 20)));
+        }
+        sheet.Apply();
+        File.WriteAllBytes(outPath, sheet.EncodeToPNG());
+        Debug.Log("SKINS -> " + outPath);
+        if (Application.isBatchMode) EditorApplication.Exit(0);
+    }
+
     /// <summary>Every outfit as market icon and in the three in-game views, plus the ability
     /// icons: -executeMethod ArtTest.Pilots -artOut &lt;png&gt;.</summary>
     public static void Pilots()

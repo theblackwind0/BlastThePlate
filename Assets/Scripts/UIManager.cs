@@ -1131,6 +1131,7 @@ public partial class UIManager : MonoBehaviour
         if (shopTab == 4)
         {
             for (int i = 0; i < Cosmetics.Skins.Length; i++) if (!shopInventory || Cosmetics.SkinOwned(i)) shopList.Add(i);
+            shopList.Sort((x, y) => Cosmetics.Skins[x].price != Cosmetics.Skins[y].price ? Cosmetics.Skins[x].price.CompareTo(Cosmetics.Skins[y].price) : x.CompareTo(y));
             return;
         }
         if (shopTab == 5)

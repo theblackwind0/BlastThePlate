@@ -156,23 +156,6 @@ public static class GunArt
                     if ((p - new Vector2(-0.48f, -0.48f)).magnitude < 0.17f) return dark;
                     break;
                 }
-                case AbilityKind.Freeze:
-                {
-                    // a snowflake
-                    for (int k = 0; k < 6; k++)
-                    {
-                        float ang = k * Mathf.PI / 3f + Mathf.PI / 2f;
-                        Vector2 d = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
-                        if (Seg(p, Vector2.zero, d * 0.64f) < 0.055f) return white;
-                        Vector2 b0 = d * 0.38f;
-                        for (int sgn = -1; sgn <= 1; sgn += 2)
-                        {
-                            float ba = ang + sgn * Mathf.PI / 4f;
-                            if (Seg(p, b0, b0 + new Vector2(Mathf.Cos(ba), Mathf.Sin(ba)) * 0.18f) < 0.045f) return white;
-                        }
-                    }
-                    break;
-                }
                 case AbilityKind.Precision:
                 {
                     // a crosshair over the outline
@@ -202,6 +185,36 @@ public static class GunArt
     // ------------------------------------------------------------------ gun skins (2D decals)
 
     static float Hash(int x, int y) { unchecked { int h = x * 374761393 + y * 668265263; h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) & 0xffff) / 65535f; } }
+
+    /// <summary>Cellular noise: distance to the nearest and second nearest feature point, the
+    /// nearest point and an id of its cell.</summary>
+    static void Voronoi(float x, float y, int seed, out float f1, out float f2, out Vector2 nearest, out int id)
+    {
+        int ix = Mathf.FloorToInt(x), iy = Mathf.FloorToInt(y);
+        f1 = f2 = 9f; nearest = Vector2.zero; id = 0;
+        for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++)
+        {
+            int cx = ix + i, cy = iy + j;
+            float px = cx + 0.12f + 0.76f * Hash(cx + seed * 977, cy), py = cy + 0.12f + 0.76f * Hash(cx, cy + seed * 593);
+            float d = new Vector2(px - x, py - y).magnitude;
+            if (d < f1) { f2 = f1; f1 = d; nearest = new Vector2(px, py); id = unchecked(cx * 73856093 ^ cy * 19349663); }
+            else if (d < f2) f2 = d;
+        }
+    }
+
+    /// <summary>Position inside the nearest hexagon (flat top and bottom, inner radius 0.5)
+    /// and that hexagon's centre.</summary>
+    static Vector2 HexLocal(Vector2 p, out Vector2 centre)
+    {
+        Vector2 r = new Vector2(1.7320508f, 1f), h = r * 0.5f;
+        Vector2 a = new Vector2(p.x - r.x * Mathf.Floor(p.x / r.x), p.y - r.y * Mathf.Floor(p.y / r.y)) - h;
+        Vector2 q = p - h;
+        Vector2 b = new Vector2(q.x - r.x * Mathf.Floor(q.x / r.x), q.y - r.y * Mathf.Floor(q.y / r.y)) - h;
+        Vector2 l = a.sqrMagnitude < b.sqrMagnitude ? a : b;
+        centre = p - l;
+        return l;
+    }
 
     /// <summary>Colour of a skin pattern at (u, v) in 0..1 (u across the barrel, v along it).</summary>
     public static Color SkinColor(int skin, float u, float v)
@@ -239,6 +252,133 @@ public static class GunArt
             }
             case 6: // gold leaf
                 return Hash(Mathf.FloorToInt(u * 24f), Mathf.FloorToInt(v * 48f)) > 0.8f ? b : Color.Lerp(a, b, 0.5f + 0.5f * Mathf.Sin(v * 9f + u * 4f));
+            case 8: // digital camouflage: square pixel blocks in four tones
+            {
+                const float P = 0.05f;
+                float bx = Mathf.Floor(u * 1.1f / P), by = Mathf.Floor(v * 2.2f / P);
+                float n = VNoise(bx * 0.21f, by * 0.21f, 3) * 0.72f + VNoise(bx * 0.55f, by * 0.55f, 4) * 0.28f;
+                float m = VNoise(bx * 0.27f + 7f, by * 0.27f, 5) * 0.74f + Hash((int)bx, (int)by) * 0.26f;
+                if (n > 0.63f) return new Color(0.2f, 0.19f, 0.15f);
+                if (m > 0.6f) return b;
+                if (n < 0.37f) return Color.Lerp(a, b, 0.45f) * 0.85f; // (alpha is forced to 1 by the callers)
+                return a;
+            }
+            case 9: // tiger: black stripes running in from the sides, tapering to points
+            {
+                float x = u * 1.1f, y = v * 2.2f;
+                float side = Mathf.Abs(u - 0.5f) * 2f;
+                Color fur = Color.Lerp(b, a, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(side * 1.5f)));
+                float s = Mathf.Repeat(y * 4.4f + VNoise(x * 4f, y * 4f, 7) * 0.9f + side * 0.3f, 1f);
+                float thick = 0.36f * Mathf.Clamp01(side * 1.7f - 0.25f + 0.35f * VNoise(x * 5f, y * 2.5f, 8));
+                if (Mathf.Abs(s - 0.5f) < thick * 0.5f) return new Color(0.09f, 0.06f, 0.05f);
+                return fur;
+            }
+            case 10: // ice crystal: bevelled facets, frosted seams and glints
+            {
+                float x = u * 1.1f * 4.5f, y = v * 2.2f * 4.5f;
+                Voronoi(x, y, 5, out float f1, out float f2, out Vector2 cp, out int id);
+                float ang = Hash(id, 17) * Mathf.PI * 2f;
+                float lit = 0.5f + 1.3f * ((x - cp.x) * Mathf.Cos(ang) + (y - cp.y) * Mathf.Sin(ang));
+                Color k = Color.Lerp(a, b, Mathf.Clamp01(0.15f + 0.55f * Hash(id, 29) + 0.35f * lit));
+                float e = f2 - f1;
+                if (e < 0.08f) k = Color.Lerp(Color.white, k, e / 0.08f * 0.7f);
+                int gx = Mathf.FloorToInt(u * 40f), gy = Mathf.FloorToInt(v * 80f);
+                if (Hash(gx + 300, gy) > 0.975f)
+                {
+                    float fx = u * 40f - gx - 0.5f, fy = v * 80f - gy - 0.5f;
+                    if (Mathf.Abs(fx) + Mathf.Abs(fy) < 0.45f) k = Color.white;
+                }
+                return k;
+            }
+            case 11: // hex armour: bevelled gunmetal plates, glowing seams, a few lit cores
+            {
+                Vector2 p = new Vector2(u * 1.1f, v * 2.2f) * 5.2f;
+                Vector2 l = HexLocal(p, out Vector2 hc);
+                float hd = Mathf.Max(Mathf.Abs(l.x) * 0.866f + Mathf.Abs(l.y) * 0.5f, Mathf.Abs(l.y)); // 0 centre .. 0.5 edge
+                float edge = 0.5f - hd;
+                float h = Hash(Mathf.RoundToInt(hc.x * 2f), Mathf.RoundToInt(hc.y * 2f));
+                Color plate = a * (0.85f + 0.3f * h); plate.a = 1f;
+                if (edge < 0.045f) return Color.Lerp(b, Color.white, 0.35f * (1f - edge / 0.045f));
+                if (edge < 0.1f)
+                {
+                    float bev = Vector2.Dot(l.normalized, new Vector2(-0.6f, 0.8f));
+                    return plate * (1f + 0.35f * bev);
+                }
+                if (h > 0.84f && hd < 0.2f) return Color.Lerp(b, plate, hd / 0.2f);
+                return plate;
+            }
+            case 12: // circuit board: gold traces, pads and chips on a green board
+            {
+                const float G = 0.085f;
+                float x = u * 1.1f / G, y = v * 2.2f / G;
+                int ix = Mathf.FloorToInt(x), iy = Mathf.FloorToInt(y);
+                Color board = Color.Lerp(a, a * 0.78f, VNoise(x * 0.35f, y * 0.35f, 21)); board.a = 1f;
+                // chips on a coarser grid
+                int cx = Mathf.FloorToInt(x / 4f), cy = Mathf.FloorToInt(y / 3f);
+                if (Hash(cx + 91, cy + 57) > 0.72f)
+                {
+                    float lx = x - cx * 4f, ly = y - cy * 3f;
+                    if (lx > 0.9f && lx < 3.1f && ly > 0.9f && ly < 2.1f)
+                        return (lx - 1.05f) * (lx - 1.05f) + (ly - 1.95f) * (ly - 1.95f) < 0.02f ? new Color(0.5f, 0.5f, 0.55f) : new Color(0.1f, 0.1f, 0.12f);
+                    if (lx > 1.0f && lx < 3.0f && ((ly > 0.6f && ly <= 0.9f) || (ly >= 2.1f && ly < 2.4f)) && Mathf.Repeat(lx * 2.5f, 1f) < 0.5f)
+                        return new Color(0.82f, 0.84f, 0.88f);
+                }
+                float fx = x - ix - 0.5f, fy = y - iy - 0.5f;
+                bool R = Hash(ix * 3 + 1, iy * 7) > 0.5f, L = Hash((ix - 1) * 3 + 1, iy * 7) > 0.5f;
+                bool U = Hash(ix * 5, iy * 3 + 2) > 0.55f, D = Hash(ix * 5, (iy - 1) * 3 + 2) > 0.55f;
+                int links = (R ? 1 : 0) + (L ? 1 : 0) + (U ? 1 : 0) + (D ? 1 : 0);
+                const float w = 0.13f;
+                bool trace = (R && fx >= 0f && Mathf.Abs(fy) < w) || (L && fx <= 0f && Mathf.Abs(fy) < w)
+                    || (U && fy >= 0f && Mathf.Abs(fx) < w) || (D && fy <= 0f && Mathf.Abs(fx) < w)
+                    || (links >= 2 && Mathf.Abs(fx) < w && Mathf.Abs(fy) < w);
+                float r = Mathf.Sqrt(fx * fx + fy * fy);
+                if (links == 1 && r < 0.3f) return r < 0.12f ? board * 0.5f : Color.Lerp(b, Color.white, 0.2f);
+                if (trace) return b;
+                return board;
+            }
+            case 13: // lava: dark basalt plates split by glowing cracks
+            {
+                float x = u * 1.1f * 5f, y = v * 2.2f * 5f;
+                float wx = x + (VNoise(x * 0.8f, y * 0.8f, 11) - 0.5f) * 0.9f, wy = y + (VNoise(x * 0.8f + 5f, y * 0.8f, 12) - 0.5f) * 0.9f;
+                Voronoi(wx, wy, 2, out float f1, out float f2, out Vector2 cp, out int id);
+                float e = f2 - f1;
+                float rock = 0.7f + 0.3f * VNoise(x * 3f, y * 3f, 13);
+                Color basalt = new Color(0.17f, 0.12f, 0.12f) * rock; basalt.a = 1f;
+                if (e < 0.09f) return Color.Lerp(b, a, e / 0.09f);
+                Color k = Color.Lerp(basalt, a * 0.75f, Mathf.Exp(-(e - 0.09f) * 10f) * 0.6f);
+                k.a = 1f;
+                return k;
+            }
+            case 14: // dragon scales: overlapping rows, each scale bright in the middle with a gilded rim
+            {
+                const float S = 0.165f, R = 0.62f;
+                float x = u * 1.1f / S, y = v * 2.2f / S;
+                int jHi = Mathf.FloorToInt((y + R) / 0.5f), jLo = Mathf.CeilToInt((y - R) / 0.5f);
+                for (int j = jHi; j >= jLo; j--)
+                {
+                    float off = (j & 1) == 0 ? 0f : 0.5f;
+                    float cx = Mathf.Round(x - off) + off, cy = j * 0.5f;
+                    float t = new Vector2(x - cx, y - cy).magnitude / R;
+                    if (t >= 1f) continue;
+                    Color k = Color.Lerp(b, a, t * t);
+                    k = Color.Lerp(k, new Color(0.92f, 0.78f, 0.36f), Mathf.Clamp01((t - 0.7f) / 0.14f) * 0.65f);
+                    if (t > 0.9f) k = a * 0.45f;
+                    k.a = 1f;
+                    return k;
+                }
+                return a;
+            }
+            case 15: // hologram: iridescent foil with diagonal glints and soft scanlines
+            {
+                float x = u * 1.1f, y = v * 2.2f;
+                float hue = Mathf.Repeat(0.55f + 0.38f * (x * 0.9f + y * 0.45f) + 0.07f * Mathf.Sin(x * 9f + y * 5f), 1f);
+                Color k = Color.HSVToRGB(hue, 0.45f, 1f);
+                float glint = Mathf.Pow(Mathf.Max(0f, Mathf.Sin((x - y * 0.6f) * 7f)), 10f);
+                k = Color.Lerp(k, Color.white, glint * 0.65f);
+                k *= 0.94f + 0.06f * Mathf.Sin(y * Mathf.PI * 2f * 30f);
+                k.a = 1f;
+                return k;
+            }
             default: // nebula with stars
             {
                 float n = 0.5f + 0.25f * Mathf.Sin(u * 7f + v * 5f) + 0.25f * Mathf.Sin(v * 13f - u * 3f);
@@ -256,7 +396,7 @@ public static class GunArt
     public static Texture2D SkinFullTexture(int skin)
     {
         if (skinTex.TryGetValue(skin, out var t)) return t;
-        const int W = 96, H = 192;
+        const int W = 128, H = 256;
         t = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
         var px = new Color32[W * H];
         for (int y = 0; y < H; y++)

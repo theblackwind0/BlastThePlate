@@ -2462,7 +2462,7 @@ public class Game : MonoBehaviour
         bool fast = ui.drop.held || Input.GetKey(KeyCode.DownArrow);
         // Kriyo: while its beam touches the piece, the piece falls 30% slower
         // Dondurucu: the piece hangs frozen in the air while it runs
-        shapePos.y -= curSpeed * (freezeT > 0f && !jokerPiece ? 0f : fast ? 5f : cryoSlow ? 0.7f : 1f) * dt;
+        shapePos.y -= curSpeed * (fast ? 5f : cryoSlow ? 0.7f : 1f) * dt;
         bool landed = shapePos.y <= moldY;
         if (landed) shapePos.y = moldY;
         ApplyShapeTransform();
@@ -3818,7 +3818,7 @@ public class Game : MonoBehaviour
     // ------------------------------------------------------------------ abilities
 
     int gunIndex;
-    float rapidT, warpT, slowT, shieldT, megaT, freezeT, precT, freezeFx;
+    float rapidT, warpT, slowT, shieldT, megaT, precT;
     bool botActive, slowMo;
     readonly List<int> levelAbilities = new List<int>();
     float BaseTimeScale => warpT > 0f ? 2f : slowT > 0f ? 0.5f : 1f;
@@ -3826,7 +3826,7 @@ public class Game : MonoBehaviour
     /// <summary>The abilities attached to the gun in use become buttons for this level.</summary>
     void SetupAbilitiesForLevel()
     {
-        rapidT = warpT = slowT = shieldT = megaT = freezeT = precT = 0f;
+        rapidT = warpT = slowT = shieldT = megaT = precT = 0f;
         botActive = false;
         slowMo = false;
         if (bot != null) bot.go.SetActive(false);
@@ -3850,7 +3850,6 @@ public class Game : MonoBehaviour
             case AbilityKind.Joker: ok = shapeActive && !jokerPiece; break;
             case AbilityKind.Shield: ok = shieldT <= 0f && !Craft; break;
             case AbilityKind.MegaBeam: ok = megaT <= 0f; break;
-            case AbilityKind.Freeze: ok = freezeT <= 0f && shapeActive && !jokerPiece; break;
             case AbilityKind.Precision: ok = precT <= 0f && !Craft; break;
             case AbilityKind.Emp:
                 ok = !Craft && EnemyBotsOnScreen() > 0;
@@ -3891,12 +3890,6 @@ public class Game : MonoBehaviour
                 megaT = a.duration;
                 AddRing(GunTip(), a.color, 1.8f, 0.4f);
                 ui.Feedback(Loc.T("mega_on"), a.color);
-                break;
-            case AbilityKind.Freeze:
-                freezeT = a.duration;
-                freezeFx = 0f;
-                FreezeBurst(40);
-                ui.Feedback(Loc.T("freeze_on"), a.color);
                 break;
             case AbilityKind.Precision:
                 precT = a.duration;
@@ -3939,17 +3932,6 @@ public class Game : MonoBehaviour
             if (w.m.go.activeSelf && !w.gone) KillWorker(w, piece.tr.TransformPoint(w.local));
         foreach (var f in fighters)
             if (f.alive && f.m.go.activeSelf) KillFighter(f);
-    }
-
-    /// <summary>Frost sparkles around the frozen piece.</summary>
-    void FreezeBurst(int n)
-    {
-        if (!shapeActive) return;
-        for (int q = 0; q < n; q++)
-        {
-            Vector2 p = (Vector2)shapePos + Random.insideUnitCircle * piece.half * 1.05f;
-            Emit(p, Random.insideUnitCircle * 0.6f + Vector2.up * 0.3f, Color.Lerp(new Color(0.62f, 0.9f, 1f), Color.white, Random.value), Random.Range(0.05f, 0.12f), Random.Range(0.5f, 1f));
-        }
     }
 
     bool jokerPiece;
@@ -4000,14 +3982,6 @@ public class Game : MonoBehaviour
         {
             precT = Mathf.Max(0f, precT - udt);
             UpdateAbilityRing(AbilityKind.Precision, precT);
-        }
-        if (freezeT > 0f)
-        {
-            freezeT = Mathf.Max(0f, freezeT - udt);
-            if (!shapeActive || jokerPiece) freezeT = 0f;
-            freezeFx -= udt;
-            if (freezeFx <= 0f) { freezeFx = 0.12f; FreezeBurst(3); }
-            UpdateAbilityRing(AbilityKind.Freeze, freezeT);
         }
     }
 
@@ -4419,8 +4393,9 @@ public class Game : MonoBehaviour
         for (int i = 0; i < Abilities.All.Length; i++) { Abilities.Grant(i); Abilities.SetOnGun(19, i, true); }
         Abilities.SetOnGun(20, 0, true);
         Abilities.SetOnGun(20, 3, true);
-        Cosmetics.BuySkin(0, true); Cosmetics.SetSkinOn(19, 0);
-        Cosmetics.BuySkin(7, true); Cosmetics.SetSkinOn(20, 7);
+        int skA = System.Array.FindIndex(Cosmetics.Skins, k => k.key == "lav"), skB = System.Array.FindIndex(Cosmetics.Skins, k => k.key == "ejder");
+        Cosmetics.BuySkin(skA, true); Cosmetics.SetSkinOn(19, skA);
+        Cosmetics.BuySkin(skB, true); Cosmetics.SetSkinOn(20, skB);
         Cosmetics.BuyUp(19, UpgradeKind.DoubleShot, true); Cosmetics.BuyUp(19, UpgradeKind.Power, true);
         Cosmetics.BuyOutfit(8, true); Cosmetics.EquipOutfit(8);
         RefreshPilotArt();
@@ -4482,9 +4457,9 @@ public class Game : MonoBehaviour
             level = run.Item2;
             StartLevel();
             yield return new WaitForSecondsRealtime(3.5f);
-            OnUseAbility(3); // helper bot
-            OnUseAbility(0); // 2x fire
-            OnUseAbility(5); // mega beam
+            OnUseAbility(Abilities.IndexOf("bot"));
+            OnUseAbility(Abilities.IndexOf("rapid"));
+            OnUseAbility(Abilities.IndexOf("mega"));
             // walk: send the pilot off to the side and catch it mid-stride
             gunGoal = new Vector2(Mathf.Clamp(gunPos.x + (gunPos.x > 0f ? -3f : 3f), gunMin.x, gunMax.x), Mathf.Clamp(gunPos.y - 0.5f, gunMin.y, gunMax.y));
             gunWalking = true;
@@ -4493,7 +4468,7 @@ public class Game : MonoBehaviour
             yield return new WaitForSecondsRealtime(0.08f);
             Capture(p + run.Item3 + "_walk2.png");
             yield return new WaitForSecondsRealtime(0.6f);
-            if (!Craft) OnUseAbility(6); // freeze
+            if (!Craft) OnUseAbility(Abilities.IndexOf("precision"));
             float t = 0;
             Vector2 cur = shapePos;
             while (t < 3f && shapeActive)
@@ -4535,7 +4510,7 @@ public class Game : MonoBehaviour
         foreach (var w in workers) { w.gone = false; w.delay = 0f; }
         yield return new WaitForSecondsRealtime(2.6f);
         Capture(p + "_7bots.png");
-        OnUseAbility(9); // shield
+        OnUseAbility(Abilities.IndexOf("shield"));
         foreach (var f in fighters) if (f.alive && !f.locked && f.fireT <= 0f) { f.cooldown = LockTime; f.shotsLeft = Mathf.Max(1, f.shotsLeft); }
         yield return new WaitForSecondsRealtime(0.45f);
         Capture(p + "_7bots_lock.png");
@@ -4547,7 +4522,7 @@ public class Game : MonoBehaviour
         foreach (var w in workers) { w.gone = false; w.delay = 0f; }
         foreach (var f in fighters) f.respawn = 0f;
         yield return new WaitForSecondsRealtime(1.2f);
-        OnUseAbility(8); // shockwave
+        OnUseAbility(Abilities.IndexOf("emp"));
         yield return new WaitForSecondsRealtime(0.15f);
         Capture(p + "_7bots_emp.png");
         yield return new WaitForSecondsRealtime(0.3f);

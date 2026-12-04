@@ -144,7 +144,7 @@ public static class Progress
     }
 }
 
-public enum AbilityKind { Rapid, Joker, TimeWarp, Bot, SlowTime, Shield, Emp, MegaBeam, Freeze, Precision }
+public enum AbilityKind { Rapid, Joker, TimeWarp, Bot, SlowTime, Shield, Emp, MegaBeam, Precision }
 
 /// <summary>A consumable ability bought in packs in the market and attached to guns in the
 /// inventory; during a level it appears as a small button on the right of the screen.</summary>
@@ -169,7 +169,6 @@ public static class Abilities
         new AbilityDef { key = "bot", kind = AbilityKind.Bot, color = new Color(0.35f, 1f, 0.7f), pack = 1, price = 900, reqLevel = 5 },
         new AbilityDef { key = "slowtime", kind = AbilityKind.SlowTime, color = new Color(0.78f, 0.55f, 1f), pack = 3, price = 220, reqLevel = 2, duration = 8f },
         new AbilityDef { key = "mega", kind = AbilityKind.MegaBeam, color = new Color(1f, 0.36f, 0.32f), pack = 3, price = 240, reqLevel = 4, duration = 6f },
-        new AbilityDef { key = "freeze", kind = AbilityKind.Freeze, color = new Color(0.62f, 0.9f, 1f), pack = 3, price = 280, reqLevel = 6, duration = 4f },
         new AbilityDef { key = "precision", kind = AbilityKind.Precision, color = new Color(0.66f, 0.95f, 0.3f), pack = 3, price = 320, reqLevel = 7, duration = 8f, blastOnly = true },
         new AbilityDef { key = "emp", kind = AbilityKind.Emp, color = new Color(1f, 0.58f, 0.2f), pack = 2, price = 380, reqLevel = 8, blastOnly = true },
         new AbilityDef { key = "shield", kind = AbilityKind.Shield, color = new Color(0.25f, 0.88f, 0.86f), pack = 3, price = 300, reqLevel = 12, duration = 10f, blastOnly = true },
@@ -179,6 +178,9 @@ public static class Abilities
     static Abilities() { foreach (var a in All) a.price = Cosmetics.Raise(a.price, 1.6f); }
 
     public static AbilityDef Get(int i) => All[Mathf.Clamp(i, 0, All.Length - 1)];
+
+    /// <summary>Index of an ability by key, -1 if there is none.</summary>
+    public static int IndexOf(string key) { for (int i = 0; i < All.Length; i++) if (All[i].key == key) return i; return -1; }
 
     public static int Count(int i) => PlayerPrefs.GetInt("ab_n_" + Get(i).key, 0);
 
@@ -261,6 +263,15 @@ public static class Cosmetics
         new SkinDef { key = "karbon", a = C(30, 30, 34), b = C(80, 80, 90), price = 1200, reqLevel = 8, pattern = 5 },
         new SkinDef { key = "varak", a = C(200, 150, 30), b = C(255, 235, 140), price = 1800, reqLevel = 10, pattern = 6 },
         new SkinDef { key = "nebula", a = C(60, 20, 110), b = C(255, 120, 220), price = 2600, reqLevel = 12, pattern = 7 },
+        // v17 (the market lists skins by price, so these slot in between the old ones)
+        new SkinDef { key = "dijital", a = C(104, 112, 74), b = C(186, 174, 130), price = 450, reqLevel = 3, pattern = 8 },
+        new SkinDef { key = "kaplan", a = C(242, 128, 28), b = C(255, 228, 176), price = 600, reqLevel = 4, pattern = 9 },
+        new SkinDef { key = "buz", a = C(70, 150, 220), b = C(215, 246, 255), price = 850, reqLevel = 5, pattern = 10 },
+        new SkinDef { key = "petek", a = C(74, 82, 100), b = C(0, 225, 255), price = 1050, reqLevel = 7, pattern = 11 },
+        new SkinDef { key = "devre", a = C(18, 92, 58), b = C(236, 190, 74), price = 1500, reqLevel = 9, pattern = 12 },
+        new SkinDef { key = "lav", a = C(255, 84, 18), b = C(255, 226, 96), price = 2000, reqLevel = 11, pattern = 13 },
+        new SkinDef { key = "ejder", a = C(14, 64, 46), b = C(64, 206, 126), price = 2400, reqLevel = 12, pattern = 14 },
+        new SkinDef { key = "holo", a = C(140, 200, 255), b = C(255, 150, 240), price = 3200, reqLevel = 14, pattern = 15 },
     };
 
     // military outfits (GunArt.Looks draws each style); main/trim colour the market tiles
