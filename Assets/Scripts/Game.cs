@@ -3075,10 +3075,13 @@ public class Game : MonoBehaviour
     MeshObj weldBeam;
     readonly MeshBuilder weldMb = new MeshBuilder();
 
-    // workers per visit: 1 at level 5, one more every 8 levels, at most 6
-    static int WorkersFor(int L) => L < 5 ? 0 : Mathf.Min(6, 1 + (L - 5) / 8);
-    static int FightersFor(int L) => L <= 15 ? 0 : L < 30 ? 1 : 2;
-    static readonly float[] WorkerSpawnX = { -0.6f, 0.6f, -1.2f, 1.2f, 0f, -0.3f };
+    // Bot numbers keep growing on later Blast levels:
+    // workers per visit: 1 at level 5, one more every 5 levels, 10 at level 50
+    static int WorkersFor(int L) => L < 5 ? 0 : Mathf.Min(MaxWorkers, 1 + (L - 5) / 5);
+    // fighters: 1 from level 16, one more every 8 levels (2 at 24, 3 at 32, 4 at 40, 5 at 48)
+    static int FightersFor(int L) => L <= 15 ? 0 : Mathf.Min(MaxFighters, 1 + (L - 16) / 8);
+    const int MaxWorkers = 10, MaxFighters = 5;
+    static readonly float[] WorkerSpawnX = { -0.6f, 0.6f, -1.2f, 1.2f, 0f, -0.3f, 0.9f, -0.9f, 0.3f, 1.5f };
 
     Mesh botShadowMesh;
 
@@ -3123,14 +3126,14 @@ public class Game : MonoBehaviour
             workers.Add(w);
         }
         // Workers only visit some pieces: rarely at level 5 (about 1 in 5), more often later
-        // (up to 3 in 5 at level 50), never two pieces in a row before level 25. On a visit
-        // they keep coming one after another, more of them on later levels (WorkersFor, at most
-        // 6), the first a while after the piece starts falling (sooner on later levels).
+        // (3 in 4 at level 50), never two pieces in a row before level 25. On a visit they
+        // keep coming one after another, more of them on later levels (WorkersFor, at most 10),
+        // the first a while after the piece starts falling (sooner on later levels).
         float k = Mathf.Clamp01((level - 5) / 45f);
-        float chance = workersLastPiece && level < 25 ? 0f : Mathf.Lerp(0.2f, 0.6f, k);
+        float chance = workersLastPiece && level < 25 ? 0f : Mathf.Lerp(0.2f, 0.75f, k);
         bool visit = n > 0 && Random.value < chance;
-        float first = Random.Range(Mathf.Lerp(4.5f, 2.5f, k), Mathf.Lerp(6.5f, 4.5f, k));
-        float gap = Mathf.Lerp(2.2f, 1.3f, k);
+        float first = Random.Range(Mathf.Lerp(4.5f, 2.3f, k), Mathf.Lerp(6.5f, 4.2f, k));
+        float gap = Mathf.Lerp(2.2f, 1.0f, k);
         for (int i = 0; i < workers.Count; i++)
         {
             var w = workers[i];
@@ -3316,7 +3319,11 @@ public class Game : MonoBehaviour
             float keep = FighterW(f) * 0.5f + 0.15f + 0.45f;
             float leftX = ScreenToPlane(new Vector2(0f, Screen.height * 0.6f), GunZ).x + keep;
             float rightX = ScreenToPlane(new Vector2(Screen.width * 0.84f, Screen.height * 0.6f), GunZ).x - keep;
-            f.home = new Vector2(i % 2 == 0 ? Mathf.Min(leftX, -1.2f) : Mathf.Max(rightX, 1.2f), Mathf.Lerp(plateTop + 2.2f, screenTopY - 1.2f, 0.62f + 0.2f * (i / 2)));
+            // up to 5 drones, each on its own spot: under the HUD, clear of the ability buttons
+            // on the right (drones on that side stay above them) and never on top of each other
+            var sl = FighterSlots[i % FighterSlots.Length];
+            float hx = sl.x < 0f ? Mathf.Min(leftX, -1.2f) + sl.y : Mathf.Max(rightX, 1.2f) - sl.y;
+            f.home = new Vector2(hx, Mathf.Lerp(plateTop + 2.2f, screenTopY - 1.2f, sl.z));
             f.pos = f.home + Vector2.up * 4f;   // they fly in from above
             f.hp = 1f; f.cooldown = 3f; f.hitFlash = 0f; f.locked = false; f.fireT = 0f; f.leaving = false;
             f.dieT = 0f; f.attackT = 0f; f.animT = Random.value; f.dirSign = 0;
@@ -3324,11 +3331,19 @@ public class Game : MonoBehaviour
             f.alive = false;
             // the first visit comes later on early fighter levels, sooner later on
             float kv = Mathf.Clamp01((level - 16) / 34f);
-            f.respawn = Mathf.Lerp(12f, 6f, kv) + i * Mathf.Lerp(16f, 9f, kv) + Random.Range(0f, 3f);
+            f.respawn = Mathf.Lerp(12f, 6f, kv) + i * Mathf.Lerp(16f, 9f, kv) * (n >= 3 ? 0.8f : 1f) + Random.Range(0f, 3f);
         }
         int hintLevel = WorkersFor(level) > 0 && PlayerPrefs.GetInt("hint_workers", 0) == 0 ? 1 : n > 0 && PlayerPrefs.GetInt("hint_fighters", 0) == 0 ? 2 : 0;
         if (!Craft && hintLevel > 0) StartCoroutine(BotHint(hintLevel == 2));
     }
+
+    // home spots of the drones: side (-1 left, 1 right), distance in from that side, height
+    // (0 just above the plate .. 1 just under the HUD)
+    static readonly Vector3[] FighterSlots =
+    {
+        new Vector3(-1f, 0f, 0.56f), new Vector3(1f, 0f, 0.76f), new Vector3(-1f, 0.1f, 0.83f),
+        new Vector3(-1f, 0.15f, 0.31f), new Vector3(1f, 1.9f, 0.66f),
+    };
 
     /// <summary>On-screen width of a fighter drone (twin-beam ones are bigger).</summary>
     static float FighterW(Fighter f) => f.twin ? 1.9f : 1.6f;
@@ -4525,6 +4540,33 @@ public class Game : MonoBehaviour
         OnUseAbility(Abilities.IndexOf("emp"));
         yield return new WaitForSecondsRealtime(0.15f);
         Capture(p + "_7bots_emp.png");
+        // a late level: the most fighters and a long line of workers at once
+        mode = PlayMode.Blast; score = 0; level = 50;
+        StartLevel();
+        yield return new WaitForSecondsRealtime(1.6f);
+        foreach (var f in fighters) f.respawn = 0f;
+        for (int i = 0; i < workers.Count; i++) { workers[i].gone = false; workers[i].delay = i * 0.15f; }
+        // cut away at the excess so the workers come to rebuild it
+        float ht = 0f;
+        while (ht < 3.2f && shapeActive)
+        {
+            ht += Time.deltaTime;
+            autoFingers = 1;
+            gunGrabbed = true;
+            var moldH = MoldInPieceSpace(moldY);
+            for (int tries = 0; tries < 60; tries++)
+            {
+                int x = Random.Range(0, Carvable.N), y = Random.Range(0, Carvable.N);
+                if (!piece.Get(x, y)) continue;
+                Vector2 c = piece.CellCenter(x, y);
+                if (Geo.Inside(moldH, c)) continue;
+                autoAim = piece.tr.TransformPoint(c);
+                break;
+            }
+            yield return null;
+        }
+        autoFingers = 0;
+        Capture(p + "_8horde.png");
         yield return new WaitForSecondsRealtime(0.3f);
         Application.Quit();
     }
