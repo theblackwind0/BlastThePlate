@@ -125,3 +125,7 @@ Games ile giriş yapan oyuncunun eski skoru geri gelir.
 telefonda dene: giriş, bir altın paketi (lisans testi), Sıralamalar ve Başarımlar penceresi.
 Sonra Kapalı test → Üretim. (Yeni kişisel geliştirici hesaplarında üretimden önce en az 12
 test kullanıcısıyla 14 günlük kapalı test şartı vardır.)
+
+## Sıradaki plan
+
+Konsol ayarları bitince: kimlikler `ReleaseConfig.cs`'ye girilecek, oyuna 12–15 yeni dil eklenecek (İspanyolca, Portekizce, Almanca, Fransızca, İtalyanca, Endonezce, Japonca, Korece, Vietnamca, Lehçe, Ukraynaca, Farsça…), sonra ilk yayın `.aab`'si alınacak.
