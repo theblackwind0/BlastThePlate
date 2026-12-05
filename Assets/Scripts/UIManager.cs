@@ -80,6 +80,7 @@ public partial class UIManager : MonoBehaviour
         BuildSettings();
         BuildShop();
         BuildIntro();
+        HookServices();
         Loc.Changed += RefreshFonts;
     }
 
@@ -208,8 +209,13 @@ public partial class UIManager : MonoBehaviour
         AddButtonIcon(inv, GunArt.Icon(0));
         LButton(m, "levels", Blue, new Vector2(0.5f, 0.4f), new Vector2(-255, -355), new Vector2(490, 120), () => game.OnLevels(Game.PlayMode.Blast), 46);
         LButton(m, "settings", Purple, new Vector2(0.5f, 0.4f), new Vector2(255, -355), new Vector2(490, 120), () => game.OnSettings(), 46);
-        var bestRt = UIKit.Box(m, "Best", new Vector2(0.5f, 0.4f), new Vector2(0, -465), new Vector2(900, 70));
-        menuBest = UIKit.Label(bestRt, "", 44, Color.white);
+        // global leaderboard (Firestore): the button also shows the player's best score
+        var lb = LButton(m, "leaderboard", new Color(0.95f, 0.75f, 0.2f), new Vector2(0.5f, 0.4f), new Vector2(0, -505), new Vector2(1000, 120), ShowLeaderboard, 46);
+        AddButtonIcon(lb, UIKit.Icon(UIIcon.Star));
+        var lbt = lb.GetComponentInChildren<Text>();
+        lbt.alignment = TextAnchor.MiddleLeft; lbt.rectTransform.offsetMin = new Vector2(130, 0);
+        var bestRt = UIKit.Rect(lb.transform, "Best", Vector2.zero, Vector2.one, new Vector2(0, 0), new Vector2(-36, 0));
+        menuBest = UIKit.Label(bestRt, "", 36, new Color(1f, 1f, 1f, 0.95f), TextAnchor.MiddleRight);
 
         var help = UIKit.Box(m, "Help", new Vector2(0.5f, 0.07f), Vector2.zero, new Vector2(1000, 200));
         Loc.Bind(UIKit.Label(help, "", 32, new Color(1, 1, 1, 0.8f), TextAnchor.MiddleCenter, FontStyle.Normal), "help");

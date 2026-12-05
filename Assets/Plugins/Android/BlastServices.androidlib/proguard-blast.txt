@@ -1,0 +1,2 @@
+# called from C# through JNI by name
+-keep class com.karapplication.blastservices.** { *; }

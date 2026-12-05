@@ -67,6 +67,25 @@ public static class BuildScript
         AssetDatabase.ImportAsset(IconPath, ImportAssetOptions.ForceUpdate);
     }
 
+    static void ApplyIcons()
+    {
+        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
+        if (icon == null) return;
+        PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, UnityEditor.IconKind.Any);
+#if UNITY_ANDROID
+        var bg = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Icon/AppIcon_Background.png");
+        var fg = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Icon/AppIcon_Foreground.png");
+        // this Unity only has adaptive icons on Android (background + foreground layers)
+        if (bg != null && fg != null)
+        {
+            var kind = UnityEditor.Android.AndroidPlatformIconKind.Adaptive;
+            var icons = PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, kind);
+            foreach (var ic in icons) ic.SetTextures(bg, fg);
+            PlayerSettings.SetPlatformIcons(NamedBuildTarget.Android, kind, icons);
+        }
+#endif
+    }
+
     public static void BuildWindowsPreview()
     {
         SetupScene();
@@ -88,27 +107,136 @@ public static class BuildScript
             EditorApplication.Exit(report.summary.result == BuildResult.Succeeded ? 0 : 1);
     }
 
-    public static void BuildAndroid() => BuildAndroidInternal(false);
+    /// <summary>Test APK (current version, debug signing unless keystore.properties exists).</summary>
+    public static void BuildAndroid() => BuildAndroidInternal(false, false);
 
     /// <summary>Admin build: all levels unlocked, installs next to the normal game.</summary>
-    public static void BuildAndroidAdmin() => BuildAndroidInternal(true);
+    public static void BuildAndroidAdmin() => BuildAndroidInternal(true, false);
 
-    static void BuildAndroidInternal(bool admin)
+    /// <summary>Google Play release: raises versionCode by one (BuildVersion.txt), signs with the
+    /// upload key from keystore.properties and writes an .aab for Play Console.</summary>
+    public static void BuildAndroidRelease() => BuildAndroidInternal(false, true);
+
+    // ------------------------------------------------------------------ version
+
+    const string VersionFile = "BuildVersion.txt";
+
+    /// <summary>Reads BuildVersion.txt: "versionName=1.0" (the part people see; the build adds
+    /// ".code") and "versionCode=N" (Play needs a higher one for every upload).</summary>
+    static void ReadVersion(out string name, out int code)
+    {
+        name = "1.0"; code = 1;
+        if (!File.Exists(VersionFile)) return;
+        foreach (var raw in File.ReadAllLines(VersionFile))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("#") || !line.Contains("=")) continue;
+            string k = line.Substring(0, line.IndexOf('=')).Trim(), v = line.Substring(line.IndexOf('=') + 1).Trim();
+            if (k == "versionName" && v.Length > 0) name = v;
+            if (k == "versionCode" && int.TryParse(v, out var c)) code = c;
+        }
+    }
+
+    static void WriteVersion(string name, int code)
+    {
+        File.WriteAllText(VersionFile,
+            "# Blast The Plate version. BuildScript.BuildAndroidRelease raises versionCode by one for\n" +
+            "# every Play upload; change versionName yourself for bigger updates (shown as name.code).\n" +
+            "versionName=" + name + "\nversionCode=" + code + "\n");
+    }
+
+    // ------------------------------------------------------------------ signing
+
+    /// <summary>keystore.properties (git-ignored, project root): storeFile, storePassword,
+    /// keyAlias, keyPassword. Returns false when it is missing.</summary>
+    static bool ApplyKeystore()
+    {
+        const string f = "keystore.properties";
+        if (!File.Exists(f)) { PlayerSettings.Android.useCustomKeystore = false; return false; }
+        var kv = new System.Collections.Generic.Dictionary<string, string>();
+        foreach (var raw in File.ReadAllLines(f))
+        {
+            int i = raw.IndexOf('=');
+            if (i > 0 && !raw.TrimStart().StartsWith("#")) kv[raw.Substring(0, i).Trim()] = raw.Substring(i + 1).Trim();
+        }
+        if (!kv.ContainsKey("storeFile") || !File.Exists(kv["storeFile"]))
+            throw new BuildFailedException("keystore.properties: storeFile not found");
+        PlayerSettings.Android.useCustomKeystore = true;
+        PlayerSettings.Android.keystoreName = Path.GetFullPath(kv["storeFile"]);
+        PlayerSettings.Android.keystorePass = kv.TryGetValue("storePassword", out var sp) ? sp : "";
+        PlayerSettings.Android.keyaliasName = kv.TryGetValue("keyAlias", out var ka) ? ka : "";
+        PlayerSettings.Android.keyaliasPass = kv.TryGetValue("keyPassword", out var kp) ? kp : PlayerSettings.Android.keystorePass;
+        return true;
+    }
+
+    // ------------------------------------------------------------------ Play Games resources
+
+    const string ServicesLib = "Assets/Plugins/Android/BlastServices.androidlib";
+
+    /// <summary>Writes the Play Games project id from ReleaseConfig into the Android library
+    /// (the APP_ID meta-data is only added once an id is set, so an unconfigured build
+    /// never starts Play Games).</summary>
+    static void WriteServicesConfig()
+    {
+        string id = ReleaseConfig.PlayGamesAppId.Trim();
+        File.WriteAllText(ServicesLib + "/res/values/games-ids.xml",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+            "<!-- Written by BuildScript from ReleaseConfig.PlayGamesAppId. Do not edit by hand. -->\n" +
+            "<resources>\n    <string name=\"game_services_project_id\" translatable=\"false\">" + id + "</string>\n</resources>\n");
+        // without an id, also drop the Play Games auto-init provider so nothing starts at launch
+        string meta = id.Length == 0
+            ? "        <provider\n            android:name=\"com.google.android.gms.games.provider.PlayGamesInitProvider\"\n" +
+              "            android:authorities=\"${applicationId}.playgamesinitprovider\"\n            tools:node=\"remove\" />\n"
+            : "        <meta-data\n            android:name=\"com.google.android.gms.games.APP_ID\"\n            android:value=\"@string/game_services_project_id\" />\n";
+        File.WriteAllText(ServicesLib + "/AndroidManifest.xml",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+            "<!-- Written by BuildScript (WriteServicesConfig). Do not edit by hand. -->\n" +
+            "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\">\n" +
+            "    <uses-permission android:name=\"android.permission.INTERNET\" />\n" +
+            "    <application>\n" + meta + "    </application>\n</manifest>\n");
+        AssetDatabase.Refresh();
+    }
+
+    static void BuildAndroidInternal(bool admin, bool release)
     {
         SetupScene();
-        string apkPath = admin ? "Builds/Android/BlastThePlate_Admin.apk" : ApkPath;
+        WriteServicesConfig();
+        string apkPath = release ? "Builds/Android/BlastThePlate.aab"
+            : admin ? "Builds/Android/BlastThePlate_Admin.apk" : ApkPath;
+
+        ReadVersion(out string verName, out int verCode);
+        if (release)
+        {
+            verCode++;
+            WriteVersion(verName, verCode);
+            if (!ApplyKeystore())
+            {
+                Debug.LogError("RELEASE BUILD needs keystore.properties (see PLAY_RELEASE.md)");
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                return;
+            }
+        }
+        else ApplyKeystore();
 
         PlayerSettings.companyName = "BlastStudio";
         PlayerSettings.productName = admin ? "Blast The Plate Admin" : "Blast The Plate";
-        PlayerSettings.bundleVersion = "1.0";
-        PlayerSettings.Android.bundleVersionCode = 1;
+        PlayerSettings.bundleVersion = verName + "." + verCode;
+        PlayerSettings.Android.bundleVersionCode = verCode;
+        // Google Play: new apps and updates must target Android 16 (API 36) since 31 Aug 2026
+        PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)36;
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,
-            admin ? "com.blaststudio.blasttheplate.admin" : "com.blaststudio.blasttheplate");
+            admin ? "com.karapp.blasttheplate.admin" : "com.karapp.blasttheplate");
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
-        EditorUserBuildSettings.buildAppBundle = false;
+        EditorUserBuildSettings.buildAppBundle = release;
+#if UNITY_ANDROID
+        // native symbols inside the bundle so Play Console can symbolicate crashes
+        UnityEditor.Android.UserBuildSettings.DebugSymbols.level = release
+            ? Unity.Android.Types.DebugSymbolLevel.SymbolTable : Unity.Android.Types.DebugSymbolLevel.None;
+        UnityEditor.Android.UserBuildSettings.DebugSymbols.format = Unity.Android.Types.DebugSymbolFormat.IncludeInBundle;
+#endif
 
         // keep the APK small: aggressive code stripping and size-optimised IL2CPP output
         PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.High);
@@ -120,10 +248,9 @@ public static class BuildScript
 
         try
         {
-            MakeIcon();
-            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
-            if (icon != null)
-                PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, UnityEditor.IconKind.Any);
+            // icon art is drawn by tools/make_icon.py (full icon + adaptive background/foreground)
+            if (!File.Exists(IconPath)) MakeIcon();
+            ApplyIcons();
         }
         catch (System.Exception e)
         {
@@ -143,11 +270,15 @@ public static class BuildScript
             options = BuildOptions.None
         };
         BuildReport report = BuildPipeline.BuildPlayer(options);
+        Debug.Log("BUILD VERSION: " + PlayerSettings.bundleVersion + " (code " + verCode + ")");
         Debug.Log("BUILD RESULT: " + report.summary.result + " size=" + report.summary.totalSize +
                   " errors=" + report.summary.totalErrors + " path=" + Path.GetFullPath(apkPath));
         // restore the normal identity so the next regular build is unaffected
         PlayerSettings.productName = "Blast The Plate";
-        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.blaststudio.blasttheplate");
+        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.karapp.blasttheplate");
+        EditorUserBuildSettings.buildAppBundle = false;
+        // never leave passwords in ProjectSettings.asset (it is in git)
+        PlayerSettings.Android.keystorePass = ""; PlayerSettings.Android.keyaliasPass = "";
         AssetDatabase.SaveAssets();
         if (Application.isBatchMode)
             EditorApplication.Exit(report.summary.result == BuildResult.Succeeded ? 0 : 1);

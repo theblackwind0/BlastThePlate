@@ -1,0 +1,38 @@
+apply plugin: 'com.android.library'
+
+// Play Games Services v2 (sign-in, achievements), Google Play Billing (gold packs) and
+// Firebase Auth (Play Games / anonymous sign-in for the Firestore leaderboard).
+// The C# side talks to com.karapplication.blastservices.BlastServices (see PlayServices.cs).
+dependencies {
+    implementation 'com.google.android.gms:play-services-games-v2:22.1.0'
+    implementation 'com.android.billingclient:billing:9.1.0'
+    implementation platform('com.google.firebase:firebase-bom:35.1.0')
+    implementation 'com.google.firebase:firebase-auth'
+}
+
+android {
+    namespace "com.karapplication.blastservices"
+    compileSdk 36
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            res.srcDirs = ['res']
+        }
+    }
+
+    defaultConfig {
+        minSdk 26
+        consumerProguardFiles 'proguard-blast.txt'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}

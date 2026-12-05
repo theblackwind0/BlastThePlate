@@ -319,6 +319,14 @@ public class Game : MonoBehaviour
         sfx = gameObject.AddComponent<Sfx>();
         ui = gameObject.AddComponent<UIManager>();
         ui.Build(this);
+        // Google Play: Play Games sign-in, achievements, gold packs, Firestore leaderboard
+        PlayServices.Create(gameObject);
+        PlayServices.RemoteBest += v =>
+        {
+            if (v <= best) return;
+            best = v;
+            if (state == GameState.Menu) ShowMenuUi();
+        };
 
         BuildPlate();
         BuildGun();
@@ -2661,6 +2669,7 @@ public class Game : MonoBehaviour
             }
             PlayerPrefs.SetInt(ProgressKey, Mathf.Min(UIManager.LevelCount, Mathf.Max(MaxUnlocked, level + 1)));
             PlayerPrefs.SetInt(StarsKey(level), Mathf.Max(PlayerPrefs.GetInt(StarsKey(level), 0), starCount));
+            if (starCount >= 3) PlayerPrefs.SetInt("ach_3star", 1);
             SaveBest();
             sfx.Play(sfx.win);
             for (int i = 0; i < 90; i++)
@@ -4283,7 +4292,7 @@ public class Game : MonoBehaviour
     {
         // admin build: a locked gun (level or gold missing) is unlocked for free on tap
         bool ok = Progress.Buy(i) || (AdminBuild && Progress.Grant(i));
-        if (ok) { sfx.Play(sfx.perfect); Haptics.Pulse(30); }
+        if (ok) { sfx.Play(sfx.perfect); Haptics.Pulse(30); Achievements.CheckAll(); }
         else sfx.Play(sfx.click);
         ui.RefreshShop();
     }
@@ -4358,6 +4367,8 @@ public class Game : MonoBehaviour
         if (score > best) best = score;
         PlayerPrefs.SetInt("best", best);
         PlayerPrefs.Save();
+        if (PlayServices.I != null) PlayServices.I.SubmitBestNow(); // global leaderboard
+        Achievements.CheckAll();
     }
 
     void BlastCells(List<Vector2> cells, int max)
@@ -4497,6 +4508,10 @@ public class Game : MonoBehaviour
         ui.ShowGoldShop();
         yield return new WaitForSecondsRealtime(0.6f);
         Capture(p + "_1gold.png");
+        ui.TourCloseOverlays();
+        ui.TourLeaderboard();
+        yield return new WaitForSecondsRealtime(0.6f);
+        Capture(p + "_1leaderboard.png");
         ui.TourCloseOverlays();
         yield return null;
         if (AdminBuild) Progress.Gold = 100; // show a locked gun with the admin hint

@@ -1,0 +1,4 @@
+# Blast The Plate version. BuildScript.BuildAndroidRelease raises versionCode by one for
+# every Play upload; change versionName yourself for bigger updates (shown as name.code).
+versionName=1.0
+versionCode=1

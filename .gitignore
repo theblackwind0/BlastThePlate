@@ -10,3 +10,8 @@ Screenshots/
 *.csproj
 *.sln
 ThirdParty/
+
+# Play upload key and its passwords: never commit
+keystore.properties
+*.keystore
+*.jks

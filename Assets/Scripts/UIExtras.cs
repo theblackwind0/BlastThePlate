@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>More screens of the UI: the market grid, the player / level details popup, the
-/// gold shop popup (buying gold comes later: the buy button only says so for now) and the
+/// gold shop popup (gold packs bought through Google Play Billing, see PlayServices) and the
 /// opening intro with the game's name and "created by karApplication".</summary>
 public partial class UIManager
 {
@@ -303,13 +303,45 @@ public partial class UIManager
     }
 
     // =====================================================================================
-    // gold shop popup (tap the gold in the menu or the market). Real purchases come later:
-    // for now BUY only tells the player it is coming soon
+    // gold shop popup (tap the gold in the menu or the market). BUY opens the Google Play
+    // purchase sheet; prices come from the store (the fixed ones are only shown until then)
     // =====================================================================================
     GameObject goldPanel;
     static readonly int[] GoldPackAmount = { 1000, 3300, 6000, 13000, 28000 };
-    static readonly int[] GoldPackBonus = { 0, 10, 20, 30, 40 };
-    static readonly string[] GoldPackPrice = { "$0.99", "$2.99", "$4.99", "$9.99", "$19.99" };
+    static readonly int[] GoldPackBonus = { 0, 0, 0, 0, 0 }; // no "+% bonus" labels: the value per dollar is not steadily better on bigger packs
+    static readonly string[] GoldPackPrice = { "$0.40", "$1.00", "$2.00", "$4.00", "$10.00" };
+
+    /// <summary>Gold a Play product id gives (ReleaseConfig.GoldProductIds[i] -> GoldPackAmount[i]).</summary>
+    public static int GoldForProduct(string productId)
+    {
+        int i = System.Array.IndexOf(ReleaseConfig.GoldProductIds, productId);
+        return i >= 0 && i < GoldPackAmount.Length ? GoldPackAmount[i] : 0;
+    }
+
+    Text goldNote;
+    RectTransform goldNoteRt;
+    Text[] goldPriceTexts;
+
+    void OnPurchaseResult(bool ok, string key)
+    {
+        menuGold.text = Progress.Gold.ToString();
+        RefreshGoldTexts();
+        if (goldPanel == null || goldNote == null) return;
+        goldNote.text = Loc.T(key);
+        goldNote.color = ok ? new Color(0.2f, 0.65f, 0.35f) : Accent;
+        StartCoroutine(UIKit.PopIn(goldNoteRt, 0.25f));
+        if (ok) Haptics.Pulse(40);
+    }
+
+    void RefreshGoldPrices()
+    {
+        if (goldPanel == null || goldPriceTexts == null || PlayServices.I == null) return;
+        for (int i = 0; i < goldPriceTexts.Length; i++)
+        {
+            string p = PlayServices.I.Price(i);
+            if (p != null) goldPriceTexts[i].text = p;
+        }
+    }
 
     public void ShowGoldShop()
     {
@@ -324,6 +356,7 @@ public partial class UIManager
 
         int selected = 1;
         var rowBg = new Image[GoldPackAmount.Length];
+        goldPriceTexts = new Text[GoldPackAmount.Length];
         System.Action paint = () =>
         {
             for (int i = 0; i < rowBg.Length; i++) rowBg[i].color = i == selected ? new Color(1f, 0.8f, 0.25f) : new Color(0.93f, 0.94f, 0.97f);
@@ -345,15 +378,30 @@ public partial class UIManager
                 PopLabel(row, Loc.T("gold_bonus", GoldPackBonus[i]), 30, new Color(0.2f, 0.65f, 0.35f), new Vector2(0.2f, 0.08f), new Vector2(0.72f, 0.45f));
             var pr = UIKit.Box(row, "Price", new Vector2(1f, 0.5f), new Vector2(-120, 0), new Vector2(200, 84));
             UIKit.Img(pr, UIKit.Rounded, new Color(0.25f, 0.8f, 0.5f), true);
-            UIKit.Label(pr, GoldPackPrice[i], 38, Color.white);
+            goldPriceTexts[i] = UIKit.Label(pr, GoldPackPrice[i], 38, Color.white);
+            goldPriceTexts[i].resizeTextForBestFit = true; goldPriceTexts[i].resizeTextMinSize = 22; goldPriceTexts[i].resizeTextMaxSize = 38;
+            goldPriceTexts[i].horizontalOverflow = HorizontalWrapMode.Wrap;
         }
         paint();
+        RefreshGoldPrices();
         var noteRt = UIKit.Box(card, "Note", new Vector2(0.5f, 0f), new Vector2(0, 225), new Vector2(800, 70));
         var note = UIKit.Label(noteRt, "", 34, Accent);
         note.GetComponent<Shadow>().enabled = false;
+        goldNote = note; goldNoteRt = noteRt;
         LButton(card, "buy_now", Green, new Vector2(0.5f, 0f), new Vector2(-200, 100), new Vector2(370, 120), () =>
         {
-            note.text = Loc.T("gold_soon");
+            var ps = PlayServices.I;
+            if (ps != null && ps.CanBuy(selected))
+            {
+                note.text = Loc.T("buy_wait");
+                note.color = new Color(0.4f, 0.42f, 0.55f);
+                ps.Buy(selected);
+            }
+            else
+            {
+                note.text = Loc.T("store_off");
+                note.color = Accent;
+            }
             StartCoroutine(UIKit.PopIn(noteRt, 0.25f));
         }, 48);
         LButton(card, "cancel", new Color(0.55f, 0.57f, 0.68f), new Vector2(0.5f, 0f), new Vector2(200, 100), new Vector2(370, 120), () => { Destroy(goldPanel); goldPanel = null; }, 48);
@@ -367,6 +415,7 @@ public partial class UIManager
     {
         if (profilePanel != null) { Destroy(profilePanel); profilePanel = null; }
         if (goldPanel != null) { Destroy(goldPanel); goldPanel = null; }
+        if (lbPanel != null) { Destroy(lbPanel); lbPanel = null; }
     }
 
     // =====================================================================================
